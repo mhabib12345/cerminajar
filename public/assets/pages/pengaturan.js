@@ -1,5 +1,5 @@
 export async function render(container, ctx) {
-  const { api, state, config, esc, toast, confirmDialog, saveLocalPengaturan, isPengaturanDirty } = ctx;
+  const { api, state, config, esc, toast, confirmDialog, saveLocalPengaturan, isPengaturanDirty, normalizeTime } = ctx;
   let [remotePeng, kegiatan, siswa] = await Promise.all([
     api.getPengaturan().catch(() => null),
     api.listKegiatanKustom().catch(() => []),
@@ -8,7 +8,7 @@ export async function render(container, ctx) {
   let peng = { ...state.pengaturan };
   if (remotePeng && typeof remotePeng === 'object' && !isPengaturanDirty()) {
     Object.entries(remotePeng).forEach(([k, v]) => {
-      if (v !== undefined && v !== null) peng[k] = String(v);
+      if (v !== undefined && v !== null) peng[k] = k === 'jam_mulai' ? normalizeTime(v, '07:00') : String(v);
     });
     state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
     if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;
@@ -67,7 +67,7 @@ export async function render(container, ctx) {
         <form id="jam-form" class="card">
           <h3>Pengaturan Jam Pelajaran (Default)</h3>
           <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem">
-            <div><label>Jam Mulai</label><input type="time" name="jam_mulai" value="${esc(peng.jam_mulai || '07:00')}" /></div>
+            <div><label>Jam Mulai</label><input type="time" name="jam_mulai" value="${esc(normalizeTime(peng.jam_mulai, '07:00'))}" /></div>
             <div><label>Durasi 1 JP (mnt)</label><input type="number" name="durasi_jam" value="${esc(peng.durasi_jam || 40)}" min="20" max="90" /></div>
             <div><label>Jumlah JP / Hari</label><input type="number" name="jumlah_jam" value="${esc(peng.jumlah_jam || 8)}" min="1" max="14" /></div>
           </div>
@@ -98,7 +98,7 @@ export async function render(container, ctx) {
                   <label style="display:flex;align-items:center;gap:0.35rem;margin:0;font-weight:600;font-size:0.85rem">
                     <input type="checkbox" class="ov-aktif" ${aktif ? 'checked' : ''} style="width:auto;margin:0" />${h}
                   </label>
-                  <input type="time" class="ov-mulai" value="${esc(d.jam_mulai || '')}" placeholder="Mulai" style="margin:0" ${aktif ? '' : 'disabled'} />
+                  <input type="time" class="ov-mulai" value="${esc(d.jam_mulai ? normalizeTime(d.jam_mulai, '') : '')}" placeholder="Mulai" style="margin:0" ${aktif ? '' : 'disabled'} />
                   <input type="number" class="ov-dur" value="${esc(d.durasi_jam || '')}" placeholder="Mnt/JP" min="20" max="90" style="margin:0" ${aktif ? '' : 'disabled'} />
                   <input type="number" class="ov-jml" value="${esc(d.jumlah_jam || '')}" placeholder="Jml JP" min="1" max="14" style="margin:0" ${aktif ? '' : 'disabled'} />
                 </div>
@@ -176,14 +176,14 @@ export async function render(container, ctx) {
           const jml = row.querySelector('.ov-jml').value;
           if (jm || dur || jml) {
             override[h] = {};
-            if (jm) override[h].jam_mulai = jm;
+            if (jm) override[h].jam_mulai = normalizeTime(jm, '07:00');
             if (dur) override[h].durasi_jam = Number(dur);
             if (jml) override[h].jumlah_jam = Number(jml);
           }
         });
 
         const data = {
-          jam_mulai: e.target.jam_mulai.value || '07:00',
+          jam_mulai: normalizeTime(e.target.jam_mulai.value, '07:00'),
           durasi_jam: String(e.target.durasi_jam.value || 40),
           jumlah_jam: String(e.target.jumlah_jam.value || 8),
           istirahat: JSON.stringify(collectIstirahat()),

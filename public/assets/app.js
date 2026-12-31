@@ -52,6 +52,23 @@ const DEFAULT_PENGATURAN = {
   semester_aktif: 'Ganjil 2026/2027',
 };
 
+export function normalizeTime(val, fallback = '07:00') {
+  if (val === undefined || val === null || val === '') return fallback;
+  const s = String(val).trim();
+  const hm = s.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (hm) return `${hm[1].padStart(2, '0')}:${hm[2]}`;
+  // Tangani kasus Google Sheets mengubah "07:00" menjadi Date string (mis. "Sat Dec 30 1899 07:00:00 GMT+0700" atau ISO)
+  if (s.includes('1899') || s.includes('GMT') || s.includes('T')) {
+    const d = new Date(s);
+    if (!Number.isNaN(d.getTime())) {
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+  }
+  const anyHm = s.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/);
+  if (anyHm) return `${anyHm[1].padStart(2, '0')}:${anyHm[2]}`;
+  return fallback;
+}
+
 export function loadLocalPengaturan() {
   let cached = {};
   try {
@@ -71,11 +88,13 @@ export function loadLocalPengaturan() {
   if (!cached.tahun_ajaran && localStorage.getItem('cerminajar_tahun_ajaran')) merged.tahun_ajaran = localStorage.getItem('cerminajar_tahun_ajaran');
   if (!cached.semester_jenis && localStorage.getItem('cerminajar_semester_jenis')) merged.semester_jenis = localStorage.getItem('cerminajar_semester_jenis');
   if (!cached.semester_aktif && localStorage.getItem('cerminajar_semester')) merged.semester_aktif = localStorage.getItem('cerminajar_semester');
+  merged.jam_mulai = normalizeTime(merged.jam_mulai, '07:00');
   return merged;
 }
 
 export function saveLocalPengaturan(peng, { dirty } = {}) {
   const next = { ...loadLocalPengaturan(), ...(peng || {}) };
+  next.jam_mulai = normalizeTime(next.jam_mulai, '07:00');
   try {
     localStorage.setItem(PENG_CACHE_KEY, JSON.stringify(next));
     if (next.pin_login) localStorage.setItem('cerminajar_pin', String(next.pin_login));
@@ -245,7 +264,7 @@ export function buildDayTimeline(hari, pengaturan = state.pengaturan, kegiatan =
 
   const durasiJam = Number(dayOv.durasi_jam || pengaturan.durasi_jam || 40);
   const jumlahJam = Number(dayOv.jumlah_jam || pengaturan.jumlah_jam || 8);
-  const jamMulaiStr = dayOv.jam_mulai || pengaturan.jam_mulai || '07:00';
+  const jamMulaiStr = normalizeTime(dayOv.jam_mulai || pengaturan.jam_mulai, '07:00');
   let istirahatList = [];
   try { istirahatList = JSON.parse(pengaturan.istirahat || '[]'); } catch {}
 
@@ -435,7 +454,7 @@ export async function loadRoute(routeName) {
     await mod.render(container, {
       state, api, config: APP_CONFIG, esc, todayStr, toast,
       confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getSemesterOptions, navigate: loadRoute,
-      applyVisualTheme, buildDayTimeline, loadLocalPengaturan, saveLocalPengaturan, isPengaturanDirty,
+      applyVisualTheme, buildDayTimeline, loadLocalPengaturan, saveLocalPengaturan, isPengaturanDirty, normalizeTime,
     });
   } catch (err) {
     container.innerHTML = `<div class="card"><h3>Gagal memuat halaman</h3><p class="form-error">${esc(err.message)}</p></div>`;
@@ -495,7 +514,7 @@ async function boot() {
       } else {
         const merged = { ...state.pengaturan };
         Object.entries(remote).forEach(([k, v]) => {
-          if (v !== undefined && v !== null) merged[k] = String(v);
+          if (v !== undefined && v !== null) merged[k] = k === 'jam_mulai' ? normalizeTime(v, '07:00') : String(v);
         });
         state.pengaturan = saveLocalPengaturan(merged, { dirty: false });
         if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;

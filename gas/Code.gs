@@ -524,10 +524,31 @@ function pertemuanBelum_(p) {
 // 7. PENGATURAN JAM & KEGIATAN KUSTOM (K)
 // =====================================================================
 
+function formatTime_(v) {
+  if (!v) return '';
+  if (Object.prototype.toString.call(v) === '[object Date]') {
+    return Utilities.formatDate(v, CONFIG.TZ, 'HH:mm');
+  }
+  const s = String(v).trim();
+  const hm = s.match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (hm) return hm[1].padStart(2, '0') + ':' + hm[2];
+  const anyHm = s.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\b/);
+  if (anyHm && (s.includes('1899') || s.includes('GMT') || s.includes('T'))) {
+    const parsed = new Date(s);
+    if (!isNaN(parsed.getTime())) return Utilities.formatDate(parsed, CONFIG.TZ, 'HH:mm');
+  }
+  return s;
+}
+
 function getPengaturan_() {
   const out = { ...CONFIG.DEFAULT_PENGATURAN };
   rowsToObjects_(getSheet_('PengaturanJam')).forEach((r) => {
-    if (r.key) out[String(r.key)] = String(r.value === undefined ? '' : r.value);
+    if (!r.key) return;
+    const k = String(r.key);
+    let val = r.value === undefined || r.value === null ? '' : r.value;
+    if (k === 'jam_mulai' || k.startsWith('waktu_')) val = formatTime_(val);
+    else val = String(val);
+    out[k] = val;
   });
   return out;
 }
@@ -537,9 +558,17 @@ function savePengaturan_(body) {
   const existing = {};
   rowsToObjects_(sheet).forEach((r) => { existing[String(r.key)] = r._row; });
   Object.entries(body).forEach(([k, v]) => {
-    const val = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
-    if (existing[k]) sheet.getRange(existing[k], 2).setValue(val);
-    else sheet.appendRow([k, val]);
+    let val = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
+    if ((k === 'jam_mulai' || k.startsWith('waktu_')) && val) val = formatTime_(val);
+    const isTimeText = /^([01]?\d|2[0-3]):[0-5]\d$/.test(val);
+    if (existing[k]) {
+      const cell = sheet.getRange(existing[k], 2);
+      if (isTimeText) cell.setNumberFormat('@');
+      cell.setValue(isTimeText ? "'" + val : val);
+    } else {
+      sheet.appendRow([k, isTimeText ? "'" + val : val]);
+      if (isTimeText) sheet.getRange(sheet.getLastRow(), 2).setNumberFormat('@');
+    }
   });
   return getPengaturan_();
 }
@@ -677,6 +706,7 @@ function rowsToObjects_(sheet) {
       let v = vals[r][c];
       if (v !== '' && v !== null) empty = false;
       if (h[c] === 'tanggal') v = formatDate_(v);
+      else if (h[c] === 'waktu_mulai' || h[c] === 'waktu_selesai') v = formatTime_(v);
       else if (typeof v === 'string' && v.startsWith("'") && /^[=+\-@]/.test(v.slice(1))) v = v.slice(1);
       obj[h[c]] = v;
     }
