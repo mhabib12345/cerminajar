@@ -1,0 +1,463 @@
+/**
+ * Controller Utama CerminAjar (Single Teacher + Rotary Dial PIN + Custom Theme)
+ */
+import { api } from './api.js';
+
+export const APP_CONFIG = {
+  MAPEL_LIST: [
+    'Matematika', 'B.Indonesia', 'B.Inggris', 'IPA', 'IPS', 'PPKn',
+    'Informatika', 'PJOK', 'Seni Budaya', 'Prakarya', 'B.Daerah', 'Agama', 'BK',
+  ],
+  KELAS_LIST: [
+    'VII-A', 'VII-B', 'VII-C', 'VII-D', 'VII-E', 'VII-F',
+    'VIII-A', 'VIII-B', 'VIII-C', 'VIII-D', 'VIII-E', 'VIII-F',
+    'IX-A', 'IX-B', 'IX-C', 'IX-D', 'IX-E', 'IX-F',
+  ],
+  SEMESTER_LIST: ['Ganjil 2026/2027', 'Genap 2026/2027'],
+  HARI_LIST: ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'],
+  FONT_MAP: {
+    Inter: '"Inter", system-ui, sans-serif',
+    'Plus Jakarta Sans': '"Plus Jakarta Sans", system-ui, sans-serif',
+    Nunito: '"Nunito", system-ui, sans-serif',
+    'System UI': 'system-ui, -apple-system, sans-serif',
+  },
+};
+
+const TITLES = {
+  dashboard: 'Dashboard',
+  jurnal: 'Jurnal Mengajar',
+  jadwal: 'Jadwal Mengajar',
+  rencana: 'Rencana & TP',
+  rekap: 'Rekap & Laporan',
+  pengaturan: 'Pengaturan & Jam',
+};
+
+export const state = {
+  unlocked: sessionStorage.getItem('cerminajar_unlocked') === '1',
+  route: 'dashboard',
+  semester: localStorage.getItem('cerminajar_semester') || 'Ganjil 2026/2027',
+  pengaturan: {
+    durasi_jam: '40',
+    jumlah_jam: '8',
+    jam_mulai: '07:00',
+    istirahat: '[{"setelah_jam":3,"durasi":15,"nama":"Istirahat 1"},{"setelah_jam":6,"durasi":30,"nama":"Ishoma"}]',
+    override_hari: '{"Jumat":{"durasi_jam":35,"jumlah_jam":6,"jam_mulai":"07:00"},"Sabtu":{"aktif":false}}',
+    warna_dasar: '#1e3a5f',
+    warna_aksen: '#2e7d5b',
+    font: 'Inter',
+    pin_login: localStorage.getItem('cerminajar_pin') || '1234',
+    mapel_default: localStorage.getItem('cerminajar_mapel_default') || 'Matematika',
+    kelas_ampu: localStorage.getItem('cerminajar_kelas_ampu') || '',
+    tahun_ajaran: localStorage.getItem('cerminajar_tahun_ajaran') || '2026/2027',
+    semester_jenis: localStorage.getItem('cerminajar_semester_jenis') || 'Ganjil',
+    semester_aktif: localStorage.getItem('cerminajar_semester') || 'Ganjil 2026/2027',
+  },
+  prefillJurnal: null,
+};
+
+
+
+export function getSemesterOptions() {
+  const ta = String(state.pengaturan.tahun_ajaran || '2026/2027').trim();
+  const list = [`Ganjil ${ta}`, `Genap ${ta}`, ...APP_CONFIG.SEMESTER_LIST];
+  if (state.semester && !list.includes(state.semester)) list.unshift(state.semester);
+  return [...new Set(list)];
+}
+
+export function getKelasOptions() {
+  const raw = String(state.pengaturan.kelas_ampu || '').trim();
+  if (!raw) return APP_CONFIG.KELAS_LIST;
+  const list = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  return list.length ? list : APP_CONFIG.KELAS_LIST;
+}
+
+export function esc(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+export function todayStr() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+export function toast(msg, type = 'info') {
+  const box = document.getElementById('toast-container');
+  const el = document.createElement('div');
+  el.className = `toast ${type === 'ok' ? 'toast-ok' : type === 'err' ? 'toast-err' : ''}`;
+  el.textContent = msg;
+  box.appendChild(el);
+  setTimeout(() => el.remove(), 3000);
+}
+
+export function confirmDialog(title, msg, okLabel = 'Ya, Hapus') {
+  return new Promise((resolve) => {
+    const dlg = document.getElementById('confirm-dialog');
+    document.getElementById('confirm-title').textContent = title;
+    document.getElementById('confirm-message').textContent = msg;
+    document.getElementById('confirm-ok-btn').textContent = okLabel;
+    const onClose = () => { dlg.removeEventListener('close', onClose); resolve(dlg.returnValue === 'ok'); };
+    dlg.addEventListener('close', onClose);
+    dlg.showModal();
+  });
+}
+
+export function openDialog(title, nodeOrHtml) {
+  const dlg = document.getElementById('form-dialog');
+  document.getElementById('form-dialog-title').textContent = title;
+  const body = document.getElementById('form-dialog-body');
+  body.innerHTML = '';
+  if (typeof nodeOrHtml === 'string') body.innerHTML = nodeOrHtml;
+  else body.appendChild(nodeOrHtml);
+  dlg.showModal();
+  return dlg;
+}
+
+export function closeDialog() {
+  const dlg = document.getElementById('form-dialog');
+  if (dlg.open) dlg.close();
+}
+
+
+export function openPhotoLightbox(url) {
+  if (!url) return;
+  const dlg = document.getElementById('photo-dialog');
+  const img = document.getElementById('photo-zoom-img');
+  const lbl = document.getElementById('photo-zoom-label');
+  const stage = document.getElementById('photo-stage');
+  const openNew = document.getElementById('photo-open-new');
+
+  let scale = 1, tx = 0, ty = 0;
+  let dragging = false, sx = 0, sy = 0;
+
+  const apply = (animate = false) => {
+    img.style.transition = animate ? 'transform 0.18s ease' : 'none';
+    img.style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+    lbl.textContent = `${Math.round(scale * 100)}%`;
+  };
+  const setScale = (next) => {
+    scale = Math.max(1, Math.min(4, next));
+    if (scale === 1) { tx = 0; ty = 0; }
+    apply(true);
+  };
+
+  img.src = url;
+  openNew.href = url;
+  scale = 1; tx = 0; ty = 0;
+  apply(false);
+
+  document.getElementById('photo-zoom-in').onclick = () => setScale(scale + 0.5);
+  document.getElementById('photo-zoom-out').onclick = () => setScale(scale - 0.5);
+  document.getElementById('photo-zoom-reset').onclick = () => setScale(1);
+  document.getElementById('photo-close').onclick = () => dlg.close();
+
+  img.ondblclick = () => setScale(scale > 1 ? 1 : 2);
+  stage.onwheel = (ev) => {
+    ev.preventDefault();
+    setScale(scale + (ev.deltaY < 0 ? 0.3 : -0.3));
+  };
+  stage.onpointerdown = (ev) => {
+    if (scale <= 1) return;
+    dragging = true;
+    sx = ev.clientX - tx;
+    sy = ev.clientY - ty;
+    stage.setPointerCapture(ev.pointerId);
+  };
+  stage.onpointermove = (ev) => {
+    if (!dragging) return;
+    tx = ev.clientX - sx;
+    ty = ev.clientY - sy;
+    apply(false);
+  };
+  stage.onpointerup = () => { dragging = false; };
+  stage.onpointercancel = () => { dragging = false; };
+
+  dlg.showModal();
+}
+
+export function applyVisualTheme(peng = state.pengaturan) {
+  const root = document.documentElement;
+  if (peng.warna_dasar) root.style.setProperty('--primary', peng.warna_dasar);
+  if (peng.warna_aksen) root.style.setProperty('--accent', peng.warna_aksen);
+  if (peng.font && APP_CONFIG.FONT_MAP[peng.font]) {
+    root.style.setProperty('--app-font', APP_CONFIG.FONT_MAP[peng.font]);
+  }
+  const badge = document.getElementById('semester-badge');
+  if (badge) badge.textContent = peng.semester_aktif || state.semester;
+}
+
+/** Hitung timeline slot jam pelajaran & istirahat untuk hari tertentu */
+export function buildDayTimeline(hari, pengaturan = state.pengaturan, kegiatan = []) {
+  let ov = {};
+  try { ov = JSON.parse(pengaturan.override_hari || '{}'); } catch {}
+  const dayOv = ov[hari] || {};
+  if (dayOv.aktif === false) return [];
+
+  const durasiJam = Number(dayOv.durasi_jam || pengaturan.durasi_jam || 40);
+  const jumlahJam = Number(dayOv.jumlah_jam || pengaturan.jumlah_jam || 8);
+  const jamMulaiStr = dayOv.jam_mulai || pengaturan.jam_mulai || '07:00';
+  let istirahatList = [];
+  try { istirahatList = JSON.parse(pengaturan.istirahat || '[]'); } catch {}
+
+  const toMin = (hhmm) => {
+    const [h, m] = String(hhmm || '07:00').split(':').map(Number);
+    return (h || 0) * 60 + (m || 0);
+  };
+  const fmt = (m) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+
+  const kgtDay = kegiatan.filter((k) => {
+    const hs = String(k.hari || '').split(',').map((s) => s.trim());
+    return (hs.includes(hari) || hs.includes('Semua')) && String(k.tampil_di_grid) !== 'false';
+  });
+
+  const timeline = [];
+  let cursor = toMin(jamMulaiStr);
+
+  for (let j = 1; j <= jumlahJam; j++) {
+    // Sisipan/blokir sebelum jam ke-j
+    kgtDay.filter((k) => k.waktu_mode === 'before_jam' && Number(k.jam_ke) === j).forEach((k) => {
+      const dur = Number(k.durasi_menit || 15);
+      timeline.push({ type: k.jenis === 'blokir' ? 'blokir' : 'kustom', label: k.nama, warna: k.warna, mulai: fmt(cursor), selesai: fmt(cursor + dur), jam_ke: j, catatan: k.catatan });
+      cursor += dur;
+    });
+
+    const start = cursor;
+    const end = cursor + durasiJam;
+    cursor = end;
+
+    // Cek kegiatan mode range yang overlap jam ini
+    const blokRange = kgtDay.find((k) => k.jenis === 'blokir' && k.waktu_mode === 'range' && k.waktu_mulai && k.waktu_selesai && toMin(k.waktu_mulai) < end && toMin(k.waktu_selesai) > start);
+    if (blokRange) {
+      timeline.push({ type: 'blokir', label: blokRange.nama, warna: blokRange.warna, jam_ke: j, mulai: fmt(start), selesai: fmt(end), catatan: blokRange.catatan });
+    } else {
+      timeline.push({ type: 'pelajaran', jam_ke: j, mulai: fmt(start), selesai: fmt(end) });
+    }
+
+    // Istirahat setelah jam ke-j
+    istirahatList.filter((i) => Number(i.setelah_jam) === j).forEach((i) => {
+      const dur = Number(i.durasi || 15);
+      timeline.push({ type: 'istirahat', label: i.nama || 'Istirahat', mulai: fmt(cursor), selesai: fmt(cursor + dur) });
+      cursor += dur;
+    });
+
+    // Sisipan setelah jam ke-j
+    kgtDay.filter((k) => k.waktu_mode === 'after_jam' && Number(k.jam_ke) === j).forEach((k) => {
+      const dur = Number(k.durasi_menit || 15);
+      timeline.push({ type: k.jenis === 'blokir' ? 'blokir' : 'kustom', label: k.nama, warna: k.warna, mulai: fmt(cursor), selesai: fmt(cursor + dur), jam_ke: j, catatan: k.catatan });
+      cursor += dur;
+    });
+  }
+  return timeline;
+}
+
+// ==================== ROTARY DIAL PIN ====================
+let pinBuf = '';
+const MAX_PIN = 6;
+const MIN_PIN = 4;
+const SLOTS = [
+  { d: '1', angle: -5 }, { d: '2', angle: -34 }, { d: '3', angle: -63 },
+  { d: '4', angle: -92 }, { d: '5', angle: -121 }, { d: '6', angle: -150 },
+  { d: '7', angle: -179 }, { d: '8', angle: -208 }, { d: '9', angle: -237 },
+  { d: '0', angle: -266 },
+];
+const norm = (x) => ((x % 360) + 360) % 360;
+
+function updateDots() {
+  document.querySelectorAll('#pin-dots .pin-dot').forEach((d, i) => d.classList.toggle('filled', i < pinBuf.length));
+  const btn = document.getElementById('login-btn');
+  if (btn) btn.disabled = pinBuf.length < MIN_PIN;
+}
+
+function checkPin() {
+  const targetPin = String(state.pengaturan.pin_login || localStorage.getItem('cerminajar_pin') || '1234');
+  if (pinBuf === targetPin) {
+    state.unlocked = true;
+    sessionStorage.setItem('cerminajar_unlocked', '1');
+    pinBuf = '';
+    updateDots();
+    document.getElementById('login-view').hidden = true;
+    document.getElementById('app-shell').hidden = false;
+    loadRoute(window.location.hash.replace('#', '') || 'dashboard');
+    toast('Selamat datang di CerminAjar', 'ok');
+  } else {
+    const dots = document.getElementById('pin-dots');
+    dots.classList.remove('shake');
+    void dots.offsetWidth;
+    dots.classList.add('shake');
+    const err = document.getElementById('login-error');
+    err.textContent = 'PIN salah. (Default awal: 1234)';
+    err.hidden = false;
+    pinBuf = '';
+    updateDots();
+  }
+}
+
+function initRotaryDial() {
+  const svg = document.getElementById('rotary-svg');
+  const wheel = document.getElementById('rotary-wheel');
+  const NS = 'http://www.w3.org/2000/svg';
+  const LEVER = 46;
+  let drag = null;
+
+  const angleOf = (ev) => {
+    const r = svg.getBoundingClientRect();
+    return (Math.atan2(((ev.clientY - r.top) / r.height) * 300 - 150, ((ev.clientX - r.left) / r.width) * 300 - 150) * 180) / Math.PI;
+  };
+  const rotateTo = (deg, anim) => {
+    wheel.style.transition = anim ? 'transform 0.36s cubic-bezier(0.22,1,0.36,1)' : 'none';
+    wheel.style.transform = `rotate(${deg}deg)`;
+  };
+  const pushDigit = (d) => {
+    if (pinBuf.length >= MAX_PIN) return;
+    pinBuf += d;
+    document.getElementById('login-error').hidden = true;
+    updateDots();
+    const targetPin = String(state.pengaturan.pin_login || '1234');
+    if (pinBuf.length === targetPin.length) setTimeout(checkPin, 120);
+  };
+
+  SLOTS.forEach(({ d, angle }) => {
+    const rad = (angle * Math.PI) / 180;
+    const x = 150 + 92 * Math.cos(rad);
+    const y = 150 + 92 * Math.sin(rad);
+    const g = document.createElementNS(NS, 'g');
+    g.setAttribute('class', 'dial-hole');
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', '20');
+    c.setAttribute('class', 'dial-hole-circle');
+    const t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', x.toFixed(1)); t.setAttribute('y', y.toFixed(1));
+    t.setAttribute('class', 'dial-hole-text');
+    t.textContent = d;
+    g.append(c, t);
+    g.addEventListener('pointerdown', (ev) => {
+      ev.preventDefault();
+      svg.setPointerCapture(ev.pointerId);
+      drag = { d, start: angleOf(ev), cur: 0, max: norm(LEVER - angle) };
+      g.classList.add('is-active');
+    });
+    wheel.appendChild(g);
+  });
+
+  svg.addEventListener('pointermove', (ev) => {
+    if (!drag) return;
+    let delta = norm(angleOf(ev) - drag.start);
+    if (delta > 315) delta = 0;
+    drag.cur = Math.min(delta, drag.max);
+    rotateTo(drag.cur, false);
+  });
+  const endDrag = () => {
+    if (!drag) return;
+    const { d, cur, max } = drag;
+    drag = null;
+    wheel.querySelectorAll('.is-active').forEach((el) => el.classList.remove('is-active'));
+    if (cur >= max * 0.55) { rotateTo(0, true); pushDigit(d); }
+    else if (cur < 6) { rotateTo(max, true); setTimeout(() => { rotateTo(0, true); pushDigit(d); }, 160); }
+    else rotateTo(0, true);
+  };
+  svg.addEventListener('pointerup', endDrag);
+  svg.addEventListener('pointercancel', endDrag);
+
+  document.getElementById('btn-pin-backspace').onclick = () => { pinBuf = pinBuf.slice(0, -1); updateDots(); };
+  document.getElementById('login-btn').onclick = checkPin;
+
+  window.addEventListener('keydown', (ev) => {
+    if (document.getElementById('login-view').hidden || !document.getElementById('splash-view').classList.contains('is-hidden')) return;
+    if (/^[0-9]$/.test(ev.key)) pushDigit(ev.key);
+    else if (ev.key === 'Backspace') { pinBuf = pinBuf.slice(0, -1); updateDots(); }
+    else if (ev.key === 'Enter' && pinBuf.length >= MIN_PIN) checkPin();
+  });
+}
+
+// ==================== ROUTER ====================
+export async function loadRoute(routeName) {
+  const valid = TITLES[routeName] ? routeName : 'dashboard';
+  state.route = valid;
+  if (window.location.hash !== `#${valid}`) window.location.hash = `#${valid}`;
+  document.getElementById('page-title').textContent = TITLES[valid];
+  document.querySelectorAll('[data-route]').forEach((el) => el.classList.toggle('active', el.dataset.route === valid));
+
+  const container = document.getElementById('page-container');
+  container.innerHTML = `<div class="card"><div class="skeleton" style="width:45%"></div><div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:70%"></div></div>`;
+
+  try {
+    const mod = await import(`./pages/${valid}.js`);
+    await mod.render(container, {
+      state, api, config: APP_CONFIG, esc, todayStr, toast,
+      confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getSemesterOptions, navigate: loadRoute,
+      applyVisualTheme, buildDayTimeline,
+    });
+  } catch (err) {
+    container.innerHTML = `<div class="card"><h3>Gagal memuat halaman</h3><p class="form-error">${esc(err.message)}</p></div>`;
+  }
+}
+
+function toggleDarkMode() {
+  const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', next);
+  localStorage.setItem('cerminajar_dark', next);
+  ['btn-theme-toggle', 'btn-sb-theme'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = next === 'dark' ? '☀️' : '🌙';
+  });
+}
+
+function lockScreen() {
+  state.unlocked = false;
+  sessionStorage.removeItem('cerminajar_unlocked');
+  pinBuf = '';
+  updateDots();
+  document.getElementById('app-shell').hidden = true;
+  document.getElementById('login-view').hidden = false;
+}
+
+async function boot() {
+  const savedDark = localStorage.getItem('cerminajar_dark') || 'light';
+  document.documentElement.setAttribute('data-theme', savedDark);
+  ['btn-theme-toggle', 'btn-sb-theme'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = savedDark === 'dark' ? '☀️' : '🌙'; el.onclick = toggleDarkMode; }
+  });
+  ['btn-lock', 'btn-sb-lock'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) el.onclick = lockScreen;
+  });
+  document.getElementById('form-dialog-close').onclick = closeDialog;
+  document.querySelectorAll('[data-route]').forEach((el) => {
+    el.onclick = () => loadRoute(el.dataset.route);
+  });
+  window.addEventListener('hashchange', () => {
+    if (!state.unlocked) return;
+    const h = window.location.hash.replace('#', '');
+    if (h && h !== state.route) loadRoute(h);
+  });
+
+  initRotaryDial();
+  applyVisualTheme();
+
+  // Muat pengaturan dari server di latar belakang
+  try {
+    const remote = await api.getPengaturan();
+    if (remote) {
+      state.pengaturan = { ...state.pengaturan, ...remote };
+      if (remote.semester_aktif) state.semester = remote.semester_aktif;
+      if (remote.pin_login) localStorage.setItem('cerminajar_pin', remote.pin_login);
+      applyVisualTheme();
+    }
+  } catch {
+    // Tetap berjalan dengan pengaturan lokal jika API belum terhubung
+  }
+
+  setTimeout(() => {
+    document.getElementById('splash-view').classList.add('is-hidden');
+    if (state.unlocked) {
+      document.getElementById('login-view').hidden = true;
+      document.getElementById('app-shell').hidden = false;
+      loadRoute(window.location.hash.replace('#', '') || 'dashboard');
+    } else {
+      document.getElementById('app-shell').hidden = true;
+      document.getElementById('login-view').hidden = false;
+    }
+  }, 1350);
+}
+
+boot();
