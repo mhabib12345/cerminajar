@@ -1,14 +1,31 @@
 export async function render(container, ctx) {
-  const { api, state, config, esc, toast, confirmDialog } = ctx;
-  let [peng, kegiatan, siswa] = await Promise.all([
-    api.getPengaturan().catch(() => ({ ...state.pengaturan })),
+  const { api, state, config, esc, toast, confirmDialog, saveLocalPengaturan, isPengaturanDirty } = ctx;
+  let [remotePeng, kegiatan, siswa] = await Promise.all([
+    api.getPengaturan().catch(() => null),
     api.listKegiatanKustom().catch(() => []),
     api.listSiswa().catch(() => []),
   ]);
-  const localKelas = localStorage.getItem('cerminajar_kelas_ampu') || '';
-  if (!peng.kelas_ampu && localKelas) peng.kelas_ampu = localKelas;
-  state.pengaturan = { ...state.pengaturan, ...peng };
+  let peng = { ...state.pengaturan };
+  if (remotePeng && typeof remotePeng === 'object' && !isPengaturanDirty()) {
+    Object.entries(remotePeng).forEach(([k, v]) => {
+      if (v !== undefined && v !== null) peng[k] = String(v);
+    });
+    state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
+    if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;
+    peng = { ...state.pengaturan };
+  }
+
   let tab = 'jam';
+  let previewDay = 'Senin';
+
+  function parseJsonSafe(raw, fallback) {
+    try {
+      const v = JSON.parse(raw || '');
+      return v && typeof v === 'object' ? v : fallback;
+    } catch {
+      return fallback;
+    }
+  }
 
   function draw() {
     container.innerHTML = `
@@ -18,49 +35,170 @@ export async function render(container, ctx) {
         <button type="button" class="chip ${tab === 'siswa' ? 'active' : ''}" data-tab="siswa">Data Siswa (${siswa.length})</button>
         <button type="button" class="chip ${tab === 'tampilan' ? 'active' : ''}" data-tab="tampilan">Profil, Tampilan &amp; PIN</button>
       </div>
+      ${isPengaturanDirty() ? `<div class="card" style="border-left:4px solid var(--accent);padding:0.75rem 0.9rem;display:flex;align-items:center;justify-content:space-between;gap:0.75rem;flex-wrap:wrap"><span style="font-size:0.85rem">Perubahan tersimpan di perangkat ini, tapi belum tersinkron ke Google Sheets.</span><button type="button" class="btn btn-sm btn-primary" id="btn-sync-peng">Sinkronkan Sekarang</button></div>` : ''}
       <div id="peng-body"></div>
     `;
     container.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; draw(); }; });
+    const syncBtn = container.querySelector('#btn-sync-peng');
+    if (syncBtn) {
+      syncBtn.onclick = async () => {
+        syncBtn.disabled = true;
+        try {
+          const saved = await api.savePengaturan(state.pengaturan);
+          peng = { ...state.pengaturan, ...saved };
+          state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
+          toast('Semua pengaturan berhasil disinkronkan ke Google Sheets!', 'ok');
+          draw();
+        } catch (err) {
+          toast('Gagal sinkron ke GAS: ' + err.message, 'err');
+          syncBtn.disabled = false;
+        }
+      };
+    }
+
     const body = container.querySelector('#peng-body');
 
     if (tab === 'jam') {
+      let istirahatList = parseJsonSafe(peng.istirahat, []);
+      if (!Array.isArray(istirahatList)) istirahatList = [];
+      const ovObj = parseJsonSafe(peng.override_hari, {});
+
       body.innerHTML = `
         <form id="jam-form" class="card">
-          <h3>Pengaturan Jam Pelajaran</h3>
-          <div class="grid-2">
-            <div><label>Durasi 1 Jam (menit)</label><input type="number" name="durasi_jam" value="${esc(peng.durasi_jam || 40)}" min="20" max="90" /></div>
-            <div><label>Jumlah Jam / Hari</label><input type="number" name="jumlah_jam" value="${esc(peng.jumlah_jam || 8)}" min="1" max="12" /></div>
+          <h3>Pengaturan Jam Pelajaran (Default)</h3>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem">
+            <div><label>Jam Mulai</label><input type="time" name="jam_mulai" value="${esc(peng.jam_mulai || '07:00')}" /></div>
+            <div><label>Durasi 1 JP (mnt)</label><input type="number" name="durasi_jam" value="${esc(peng.durasi_jam || 40)}" min="20" max="90" /></div>
+            <div><label>Jumlah JP / Hari</label><input type="number" name="jumlah_jam" value="${esc(peng.jumlah_jam || 8)}" min="1" max="14" /></div>
           </div>
-          <label>Jam Mulai Pelajaran</label><input type="time" name="jam_mulai" value="${esc(peng.jam_mulai || '07:00')}" />
-          <label>Daftar Istirahat (JSON array)</label>
-          <textarea name="istirahat" rows="3">${esc(peng.istirahat || '[]')}</textarea>
-          <label>Override per Hari (JSON — mis. Jumat/Sabtu)</label>
-          <textarea name="override_hari" rows="3">${esc(peng.override_hari || '{}')}</textarea>
-          <button type="submit" class="btn btn-primary">Simpan Pengaturan Jam</button>
+
+          <div style="display:flex;align-items:center;justify-content:space-between;margin:0.85rem 0 0.4rem">
+            <h3 style="margin:0;font-size:0.98rem">Daftar Istirahat</h3>
+            <button type="button" class="btn btn-sm btn-secondary" id="btn-add-ist">+ Tambah Istirahat</button>
+          </div>
+          <div id="ist-rows">
+            ${istirahatList.length ? istirahatList.map((it, i) => `
+              <div class="ist-row" style="display:grid;grid-template-columns:1fr 1fr 1.6fr auto;gap:0.4rem;align-items:end;margin-bottom:0.45rem">
+                <div><label style="font-size:0.75rem">Stlh Jam ke-</label><input type="number" class="ist-after" min="1" max="14" value="${esc(it.setelah_jam ?? 3)}" style="margin:0" /></div>
+                <div><label style="font-size:0.75rem">Durasi (mnt)</label><input type="number" class="ist-dur" min="5" max="120" value="${esc(it.durasi ?? 15)}" style="margin:0" /></div>
+                <div><label style="font-size:0.75rem">Nama</label><input type="text" class="ist-nama" value="${esc(it.nama || 'Istirahat')}" style="margin:0" /></div>
+                <button type="button" class="btn btn-sm btn-danger" data-del-ist="${i}" style="margin:0">✕</button>
+              </div>
+            `).join('') : '<p class="muted" style="font-size:0.82rem;margin:0 0 0.5rem">Belum ada istirahat. Klik <strong>+ Tambah Istirahat</strong> bila perlu.</p>'}
+          </div>
+
+          <h3 style="margin:0.95rem 0 0.35rem;font-size:0.98rem">Aturan Khusus per Hari (mis. Jumat / Sabtu)</h3>
+          <p class="muted" style="margin:0 0 0.5rem;font-size:0.78rem">Kosongkan kolom jika ingin memakai pengaturan default di atas.</p>
+          <div style="display:grid;gap:0.4rem;margin-bottom:0.85rem">
+            ${config.HARI_LIST.map((h) => {
+              const d = ovObj[h] || {};
+              const aktif = d.aktif !== false;
+              return `
+                <div class="ov-row" data-hari="${h}" style="display:grid;grid-template-columns:96px 1fr 1fr 1fr;gap:0.4rem;align-items:center;padding:0.45rem 0.55rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt)">
+                  <label style="display:flex;align-items:center;gap:0.35rem;margin:0;font-weight:600;font-size:0.85rem">
+                    <input type="checkbox" class="ov-aktif" ${aktif ? 'checked' : ''} style="width:auto;margin:0" />${h}
+                  </label>
+                  <input type="time" class="ov-mulai" value="${esc(d.jam_mulai || '')}" placeholder="Mulai" style="margin:0" ${aktif ? '' : 'disabled'} />
+                  <input type="number" class="ov-dur" value="${esc(d.durasi_jam || '')}" placeholder="Mnt/JP" min="20" max="90" style="margin:0" ${aktif ? '' : 'disabled'} />
+                  <input type="number" class="ov-jml" value="${esc(d.jumlah_jam || '')}" placeholder="Jml JP" min="1" max="14" style="margin:0" ${aktif ? '' : 'disabled'} />
+                </div>
+              `;
+            }).join('')}
+          </div>
+
+          <button type="submit" class="btn btn-primary" id="btn-save-jam">Simpan Pengaturan Jam</button>
         </form>
+
         <div class="card">
-          <h3>Preview Timeline (Senin)</h3>
-          ${ctx.buildDayTimeline('Senin', peng, kegiatan).map((t) => `<div class="list-item"><strong>${t.type === 'pelajaran' ? 'Jam ' + t.jam_ke : esc(t.label)}</strong><span class="badge">${t.mulai}–${t.selesai}</span></div>`).join('')}
+          <div class="card-header" style="flex-wrap:wrap;gap:0.4rem">
+            <h3 style="margin:0">Preview Timeline (${esc(previewDay)})</h3>
+            <div class="chip-row" style="margin:0">
+              ${config.HARI_LIST.map((h) => `<button type="button" class="chip ${previewDay === h ? 'active' : ''}" data-prev-day="${h}" style="padding:0.25rem 0.55rem;font-size:0.75rem">${h.slice(0, 3)}</button>`).join('')}
+            </div>
+          </div>
+          ${(() => {
+            const tl = ctx.buildDayTimeline(previewDay, peng, kegiatan);
+            if (!tl.length) return `<p class="muted">Hari ${esc(previewDay)} libur / tidak aktif.</p>`;
+            return tl.map((t) => `<div class="list-item"><strong>${t.type === 'pelajaran' ? 'Jam ' + t.jam_ke : esc(t.label)}</strong><span class="badge">${t.mulai}–${t.selesai}</span></div>`).join('');
+          })()}
         </div>
       `;
+
+      body.querySelectorAll('[data-prev-day]').forEach((b) => {
+        b.onclick = () => { previewDay = b.dataset.prevDay; draw(); };
+      });
+      body.querySelector('#btn-add-ist').onclick = () => {
+        const nextList = collectIstirahat();
+        const lastAfter = nextList.length ? Number(nextList[nextList.length - 1].setelah_jam || 0) : 0;
+        nextList.push({ setelah_jam: Math.min(12, lastAfter + 3), durasi: 15, nama: `Istirahat ${nextList.length + 1}` });
+        peng = { ...peng, istirahat: JSON.stringify(nextList) };
+        draw();
+      };
+      body.querySelectorAll('[data-del-ist]').forEach((b) => {
+        b.onclick = () => {
+          const idx = Number(b.dataset.delIst);
+          const nextList = collectIstirahat().filter((_, i) => i !== idx);
+          peng = { ...peng, istirahat: JSON.stringify(nextList) };
+          draw();
+        };
+      });
+      body.querySelectorAll('.ov-aktif').forEach((chk) => {
+        chk.onchange = () => {
+          const row = chk.closest('.ov-row');
+          row.querySelectorAll('input:not(.ov-aktif)').forEach((el) => { el.disabled = !chk.checked; });
+        };
+      });
+
+      function collectIstirahat() {
+        return Array.from(body.querySelectorAll('.ist-row')).map((row) => ({
+          setelah_jam: Math.max(1, Number(row.querySelector('.ist-after').value || 1)),
+          durasi: Math.max(5, Number(row.querySelector('.ist-dur').value || 15)),
+          nama: String(row.querySelector('.ist-nama').value || 'Istirahat').trim(),
+        }));
+      }
+
       body.querySelector('#jam-form').onsubmit = async (e) => {
         e.preventDefault();
-        const fd = new FormData(e.target);
-        const kelasChecked = Array.from(e.target.querySelectorAll('input[name="kelas_ampu_item"]:checked'))
-          .map((el) => String(el.value).trim())
-          .filter(Boolean);
-        fd.delete('kelas_ampu_item');
-        const data = Object.fromEntries(fd);
-        data.kelas_ampu = kelasChecked.join(',');
-        peng = await api.savePengaturan(data);
-        localStorage.setItem('cerminajar_mapel_default', data.mapel_default || 'Matematika');
-        localStorage.setItem('cerminajar_kelas_ampu', data.kelas_ampu || '');
-        localStorage.setItem('cerminajar_tahun_ajaran', data.tahun_ajaran);
-        localStorage.setItem('cerminajar_semester_jenis', data.semester_jenis);
-        localStorage.setItem('cerminajar_semester', data.semester_aktif);
-        state.semester = data.semester_aktif;
-        state.pengaturan = { ...state.pengaturan, ...peng };
-        toast('Pengaturan jam disimpan', 'ok');
+        const btn = body.querySelector('#btn-save-jam');
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan...';
+
+        const override = {};
+        body.querySelectorAll('.ov-row').forEach((row) => {
+          const h = row.dataset.hari;
+          const aktif = row.querySelector('.ov-aktif').checked;
+          if (!aktif) {
+            override[h] = { aktif: false };
+            return;
+          }
+          const jm = row.querySelector('.ov-mulai').value;
+          const dur = row.querySelector('.ov-dur').value;
+          const jml = row.querySelector('.ov-jml').value;
+          if (jm || dur || jml) {
+            override[h] = {};
+            if (jm) override[h].jam_mulai = jm;
+            if (dur) override[h].durasi_jam = Number(dur);
+            if (jml) override[h].jumlah_jam = Number(jml);
+          }
+        });
+
+        const data = {
+          jam_mulai: e.target.jam_mulai.value || '07:00',
+          durasi_jam: String(e.target.durasi_jam.value || 40),
+          jumlah_jam: String(e.target.jumlah_jam.value || 8),
+          istirahat: JSON.stringify(collectIstirahat()),
+          override_hari: JSON.stringify(override),
+        };
+        state.pengaturan = saveLocalPengaturan(data, { dirty: true });
+        peng = { ...state.pengaturan };
+        try {
+          const saved = await api.savePengaturan(data);
+          peng = { ...state.pengaturan, ...saved };
+          state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
+          toast('Pengaturan jam disimpan ke Google Sheets!', 'ok');
+        } catch (err) {
+          toast('Tersimpan lokal, tapi gagal ke GAS: ' + err.message, 'err');
+        }
         draw();
       };
     } else if (tab === 'kegiatan') {
@@ -83,11 +221,15 @@ export async function render(container, ctx) {
           </div>
           <div class="grid-2">
             <div><label>Hari (pisahkan koma)</label><input name="hari" value="Senin" /></div>
-            <div><label>Mode Waktu</label><select name="waktu_mode"><option value="before_jam">Sebelum jam ke-</option><option value="after_jam">Setelah jam ke-</option><option value="range">Rentang waktu</option></select></div>
+            <div><label>Mode Waktu</label><select name="waktu_mode" id="kgt-mode"><option value="before_jam">Sebelum jam ke-</option><option value="after_jam">Setelah jam ke-</option><option value="range">Rentang waktu</option></select></div>
           </div>
-          <div class="grid-2">
+          <div id="kgt-jam-wrap" class="grid-2">
             <div><label>Jam ke-</label><input type="number" name="jam_ke" value="1" min="1" /></div>
             <div><label>Durasi (menit)</label><input type="number" name="durasi_menit" value="20" min="5" /></div>
+          </div>
+          <div id="kgt-range-wrap" class="grid-2" hidden>
+            <div><label>Jam Mulai</label><input type="time" name="waktu_mulai" value="07:00" /></div>
+            <div><label>Jam Selesai</label><input type="time" name="waktu_selesai" value="07:45" /></div>
           </div>
           <div class="grid-2">
             <div><label>Warna</label><input type="color" name="warna" value="#e5a93c" /></div>
@@ -97,31 +239,46 @@ export async function render(container, ctx) {
         </form>
         <div class="card">
           <h3>Daftar Kegiatan Kustom</h3>
-          ${kegiatan.map((k) => `<div class="list-item"><div style="border-left:4px solid ${esc(k.warna)};padding-left:0.55rem"><strong>${esc(k.nama)}</strong><div class="muted">${esc(k.hari)} • ${esc(k.jenis)} • ${esc(k.waktu_mode)} (${k.durasi_menit} mnt)</div></div><button type="button" class="btn btn-sm btn-danger" data-del-kgt="${esc(k.id)}">Hapus</button></div>`).join('') || '<p class="muted">Belum ada kegiatan kustom.</p>'}
+          ${kegiatan.map((k) => `<div class="list-item"><div style="border-left:4px solid ${esc(k.warna)};padding-left:0.55rem"><strong>${esc(k.nama)}</strong><div class="muted">${esc(k.hari)} • ${esc(k.jenis)} • ${esc(k.waktu_mode === 'range' ? `${k.waktu_mulai}–${k.waktu_selesai}` : `${k.waktu_mode} Jam ${k.jam_ke} (${k.durasi_menit} mnt)`)}</div></div><button type="button" class="btn btn-sm btn-danger" data-del-kgt="${esc(k.id)}">Hapus</button></div>`).join('') || '<p class="muted">Belum ada kegiatan kustom.</p>'}
         </div>
       `;
+      const modeSel = body.querySelector('#kgt-mode');
+      const jamWrap = body.querySelector('#kgt-jam-wrap');
+      const rangeWrap = body.querySelector('#kgt-range-wrap');
+      modeSel.onchange = () => {
+        const isRange = modeSel.value === 'range';
+        jamWrap.hidden = isRange;
+        rangeWrap.hidden = !isRange;
+      };
+
       body.querySelectorAll('[data-preset]').forEach((b) => {
         b.onclick = async () => {
-          await api.applyPresetKegiatan(b.dataset.preset);
-          kegiatan = await api.listKegiatanKustom();
-          toast('Preset ditambahkan', 'ok');
-          draw();
+          try {
+            await api.applyPresetKegiatan(b.dataset.preset);
+            kegiatan = await api.listKegiatanKustom();
+            toast('Preset ditambahkan', 'ok');
+            draw();
+          } catch (err) { toast('Gagal menambah preset: ' + err.message, 'err'); }
         };
       });
       body.querySelector('#kgt-form').onsubmit = async (e) => {
         e.preventDefault();
-        await api.saveKegiatanKustom(Object.fromEntries(new FormData(e.target)));
-        kegiatan = await api.listKegiatanKustom();
-        toast('Kegiatan disimpan', 'ok');
-        draw();
+        try {
+          await api.saveKegiatanKustom(Object.fromEntries(new FormData(e.target)));
+          kegiatan = await api.listKegiatanKustom();
+          toast('Kegiatan disimpan', 'ok');
+          draw();
+        } catch (err) { toast('Gagal menyimpan kegiatan: ' + err.message, 'err'); }
       };
       body.querySelectorAll('[data-del-kgt]').forEach((b) => {
         b.onclick = async () => {
           if (!await confirmDialog('Hapus Kegiatan', 'Hapus kegiatan kustom ini?')) return;
-          await api.deleteKegiatanKustom(b.dataset.delKgt);
-          kegiatan = await api.listKegiatanKustom();
-          toast('Kegiatan dihapus');
-          draw();
+          try {
+            await api.deleteKegiatanKustom(b.dataset.delKgt);
+            kegiatan = await api.listKegiatanKustom();
+            toast('Kegiatan dihapus', 'ok');
+            draw();
+          } catch (err) { toast('Gagal menghapus kegiatan: ' + err.message, 'err'); }
         };
       });
     } else if (tab === 'siswa') {
@@ -176,7 +333,7 @@ export async function render(container, ctx) {
               <p class="muted" style="margin:-0.15rem 0 0.45rem;font-size:0.78rem">${srcNote}</p>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.35rem;margin-bottom:0.85rem;font-size:0.82rem">
                 ${daftarKelas.map((k) => {
-                  const selList = String(peng.kelas_ampu || localStorage.getItem('cerminajar_kelas_ampu') || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+                  const selList = String(peng.kelas_ampu ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
                   const sel = selList.includes(String(k).trim().toLowerCase());
                   return `<label style="display:flex;align-items:center;font-weight:500;margin:0"><input type="checkbox" name="kelas_ampu_item" value="${esc(k)}" ${sel ? 'checked' : ''} />${esc(k)}</label>`;
                 }).join('')}
@@ -191,13 +348,15 @@ export async function render(container, ctx) {
           <select name="font">${Object.keys(config.FONT_MAP).map((f) => `<option ${peng.font === f ? 'selected' : ''}>${f}</option>`).join('')}</select>
           <label>PIN Login (4–6 angka)</label>
           <input type="text" name="pin_login" inputmode="numeric" pattern="[0-9]{4,6}" value="${esc(peng.pin_login || '1234')}" required />
-          <button type="submit" class="btn btn-primary">Simpan Tampilan &amp; PIN</button>
+          <button type="submit" class="btn btn-primary" id="btn-save-theme">Simpan Tampilan &amp; PIN</button>
         </form>
       `;
       body.querySelector('#theme-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const kelasChecked = fd.getAll('kelas_ampu_item');
+        const kelasChecked = Array.from(e.target.querySelectorAll('input[name="kelas_ampu_item"]:checked'))
+          .map((el) => String(el.value).trim())
+          .filter(Boolean);
         fd.delete('kelas_ampu_item');
         const data = Object.fromEntries(fd);
         data.kelas_ampu = kelasChecked.join(',');
@@ -211,21 +370,20 @@ export async function render(container, ctx) {
           return;
         }
 
-        // Terapkan lokal dulu agar langsung aktif meski GAS belum tersinkron
-        state.pengaturan = { ...state.pengaturan, ...data };
-        peng = { ...peng, ...data };
-        localStorage.setItem('cerminajar_pin', data.pin_login);
-        localStorage.setItem('cerminajar_mapel_default', data.mapel_default || 'Matematika');
-        localStorage.setItem('cerminajar_kelas_ampu', data.kelas_ampu || '');
+        state.semester = data.semester_aktif;
+        state.pengaturan = saveLocalPengaturan(data, { dirty: true });
+        peng = { ...state.pengaturan };
         ctx.applyVisualTheme(state.pengaturan);
 
         try {
           const saved = await api.savePengaturan(data);
-          peng = { ...peng, ...saved, kelas_ampu: saved.kelas_ampu ?? data.kelas_ampu };
-          state.pengaturan = { ...state.pengaturan, ...peng };
+          peng = { ...state.pengaturan, ...saved, kelas_ampu: saved.kelas_ampu ?? data.kelas_ampu };
+          state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
           toast('Profil, tampilan & PIN tersimpan ke Google Sheets!', 'ok');
+          draw();
         } catch (err) {
           toast('Tersimpan lokal, tapi gagal ke GAS: ' + err.message, 'err');
+          draw();
         }
       };
     }

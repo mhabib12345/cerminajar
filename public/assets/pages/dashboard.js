@@ -47,12 +47,12 @@ export async function render(container, ctx) {
             <h3>Jadwal Hari Ini (${esc(hariIni)})</h3>
             <button type="button" class="btn btn-sm btn-secondary" id="dash-to-jadwal">Lihat Semua</button>
           </div>
-          ${jadwalHariIni.length ? jadwalHariIni.map((j) => {
+          ${jadwalHariIni.length ? jadwalHariIni.map((j, idx) => {
             const slot = timeline.find((t) => t.type === 'pelajaran' && Number(t.jam_ke) === Number(j.jam_ke));
             const jamTxt = slot ? `${slot.mulai}–${slot.selesai}` : `Jam ${j.jam_ke}`;
             return `<div class="list-item">
               <div><strong>${esc(j.kelas)} • ${esc(j.mapel)}</strong><div class="muted">${esc(jamTxt)}${j.ruang ? ' • ' + esc(j.ruang) : ''}</div></div>
-              <button type="button" class="btn btn-sm btn-accent" data-fill-slot='${esc(JSON.stringify({ kelas: j.kelas, mapel: j.mapel, tanggal: today }))}'>Buat Jurnal</button>
+              <button type="button" class="btn btn-sm btn-accent" data-fill-idx="${idx}">Buat Jurnal</button>
             </div>`;
           }).join('') : `<div class="empty-state">Tidak ada jadwal mengajar untuk hari ${esc(hariIni)}.</div>`}
         </div>
@@ -89,9 +89,11 @@ export async function render(container, ctx) {
       navigate('jurnal');
     };
   });
-  container.querySelectorAll('[data-fill-slot]').forEach((btn) => {
+  container.querySelectorAll('[data-fill-idx]').forEach((btn) => {
     btn.onclick = () => {
-      state.prefillJurnal = { openForm: true, ...JSON.parse(btn.dataset.fillSlot) };
+      const slot = jadwalHariIni[Number(btn.dataset.fillIdx)];
+      if (!slot) return;
+      state.prefillJurnal = { openForm: true, kelas: slot.kelas, mapel: slot.mapel, tanggal: today };
       navigate('jurnal');
     };
   });

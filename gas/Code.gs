@@ -537,7 +537,7 @@ function savePengaturan_(body) {
   const existing = {};
   rowsToObjects_(sheet).forEach((r) => { existing[String(r.key)] = r._row; });
   Object.entries(body).forEach(([k, v]) => {
-    const val = typeof v === 'object' ? JSON.stringify(v) : String(v);
+    const val = v === null || v === undefined ? '' : (typeof v === 'object' ? JSON.stringify(v) : String(v));
     if (existing[k]) sheet.getRange(existing[k], 2).setValue(val);
     else sheet.appendRow([k, val]);
   });

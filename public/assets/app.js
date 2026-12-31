@@ -32,26 +32,77 @@ const TITLES = {
   pengaturan: 'Pengaturan & Jam',
 };
 
+const PENG_CACHE_KEY = 'cerminajar_pengaturan_v1';
+const PENG_DIRTY_KEY = 'cerminajar_pengaturan_dirty';
+
+const DEFAULT_PENGATURAN = {
+  durasi_jam: '40',
+  jumlah_jam: '8',
+  jam_mulai: '07:00',
+  istirahat: '[{"setelah_jam":3,"durasi":15,"nama":"Istirahat 1"},{"setelah_jam":6,"durasi":30,"nama":"Ishoma"}]',
+  override_hari: '{"Jumat":{"durasi_jam":35,"jumlah_jam":6,"jam_mulai":"07:00"},"Sabtu":{"aktif":false}}',
+  warna_dasar: '#1e3a5f',
+  warna_aksen: '#2e7d5b',
+  font: 'Inter',
+  pin_login: '1234',
+  mapel_default: 'Matematika',
+  kelas_ampu: '',
+  tahun_ajaran: '2026/2027',
+  semester_jenis: 'Ganjil',
+  semester_aktif: 'Ganjil 2026/2027',
+};
+
+export function loadLocalPengaturan() {
+  let cached = {};
+  try {
+    const raw = localStorage.getItem(PENG_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') cached = parsed;
+    }
+  } catch {
+    cached = {};
+  }
+  const merged = { ...DEFAULT_PENGATURAN, ...cached };
+  // Kompatibilitas mundur dengan kunci localStorage lama jika cache baru belum ada
+  if (!cached.pin_login && localStorage.getItem('cerminajar_pin')) merged.pin_login = localStorage.getItem('cerminajar_pin');
+  if (!cached.mapel_default && localStorage.getItem('cerminajar_mapel_default')) merged.mapel_default = localStorage.getItem('cerminajar_mapel_default');
+  if (cached.kelas_ampu === undefined && localStorage.getItem('cerminajar_kelas_ampu') !== null) merged.kelas_ampu = localStorage.getItem('cerminajar_kelas_ampu') || '';
+  if (!cached.tahun_ajaran && localStorage.getItem('cerminajar_tahun_ajaran')) merged.tahun_ajaran = localStorage.getItem('cerminajar_tahun_ajaran');
+  if (!cached.semester_jenis && localStorage.getItem('cerminajar_semester_jenis')) merged.semester_jenis = localStorage.getItem('cerminajar_semester_jenis');
+  if (!cached.semester_aktif && localStorage.getItem('cerminajar_semester')) merged.semester_aktif = localStorage.getItem('cerminajar_semester');
+  return merged;
+}
+
+export function saveLocalPengaturan(peng, { dirty } = {}) {
+  const next = { ...loadLocalPengaturan(), ...(peng || {}) };
+  try {
+    localStorage.setItem(PENG_CACHE_KEY, JSON.stringify(next));
+    if (next.pin_login) localStorage.setItem('cerminajar_pin', String(next.pin_login));
+    if (next.mapel_default) localStorage.setItem('cerminajar_mapel_default', String(next.mapel_default));
+    if (next.kelas_ampu !== undefined) localStorage.setItem('cerminajar_kelas_ampu', String(next.kelas_ampu));
+    if (next.tahun_ajaran) localStorage.setItem('cerminajar_tahun_ajaran', String(next.tahun_ajaran));
+    if (next.semester_jenis) localStorage.setItem('cerminajar_semester_jenis', String(next.semester_jenis));
+    if (next.semester_aktif) localStorage.setItem('cerminajar_semester', String(next.semester_aktif));
+    if (dirty === true) localStorage.setItem(PENG_DIRTY_KEY, '1');
+    else if (dirty === false) localStorage.removeItem(PENG_DIRTY_KEY);
+  } catch {
+    // Abaikan jika localStorage penuh / diblokir
+  }
+  return next;
+}
+
+export function isPengaturanDirty() {
+  return localStorage.getItem(PENG_DIRTY_KEY) === '1';
+}
+
+const initialPengaturan = loadLocalPengaturan();
+
 export const state = {
   unlocked: sessionStorage.getItem('cerminajar_unlocked') === '1',
   route: 'dashboard',
-  semester: localStorage.getItem('cerminajar_semester') || 'Ganjil 2026/2027',
-  pengaturan: {
-    durasi_jam: '40',
-    jumlah_jam: '8',
-    jam_mulai: '07:00',
-    istirahat: '[{"setelah_jam":3,"durasi":15,"nama":"Istirahat 1"},{"setelah_jam":6,"durasi":30,"nama":"Ishoma"}]',
-    override_hari: '{"Jumat":{"durasi_jam":35,"jumlah_jam":6,"jam_mulai":"07:00"},"Sabtu":{"aktif":false}}',
-    warna_dasar: '#1e3a5f',
-    warna_aksen: '#2e7d5b',
-    font: 'Inter',
-    pin_login: localStorage.getItem('cerminajar_pin') || '1234',
-    mapel_default: localStorage.getItem('cerminajar_mapel_default') || 'Matematika',
-    kelas_ampu: localStorage.getItem('cerminajar_kelas_ampu') || '',
-    tahun_ajaran: localStorage.getItem('cerminajar_tahun_ajaran') || '2026/2027',
-    semester_jenis: localStorage.getItem('cerminajar_semester_jenis') || 'Ganjil',
-    semester_aktif: localStorage.getItem('cerminajar_semester') || 'Ganjil 2026/2027',
-  },
+  semester: initialPengaturan.semester_aktif || 'Ganjil 2026/2027',
+  pengaturan: initialPengaturan,
   prefillJurnal: null,
 };
 
@@ -311,7 +362,7 @@ function initRotaryDial() {
     pinBuf += d;
     document.getElementById('login-error').hidden = true;
     updateDots();
-    const targetPin = String(state.pengaturan.pin_login || '1234');
+    const targetPin = String(state.pengaturan.pin_login || localStorage.getItem('cerminajar_pin') || '1234');
     if (pinBuf.length === targetPin.length) setTimeout(checkPin, 120);
   };
 
@@ -384,7 +435,7 @@ export async function loadRoute(routeName) {
     await mod.render(container, {
       state, api, config: APP_CONFIG, esc, todayStr, toast,
       confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getSemesterOptions, navigate: loadRoute,
-      applyVisualTheme, buildDayTimeline,
+      applyVisualTheme, buildDayTimeline, loadLocalPengaturan, saveLocalPengaturan, isPengaturanDirty,
     });
   } catch (err) {
     container.innerHTML = `<div class="card"><h3>Gagal memuat halaman</h3><p class="form-error">${esc(err.message)}</p></div>`;
@@ -434,14 +485,22 @@ async function boot() {
   initRotaryDial();
   applyVisualTheme();
 
-  // Muat pengaturan dari server di latar belakang
+  // Muat pengaturan dari server di latar belakang (jangan timpa perubahan lokal yang belum tersinkron)
   try {
     const remote = await api.getPengaturan();
-    if (remote) {
-      state.pengaturan = { ...state.pengaturan, ...remote };
-      if (remote.semester_aktif) state.semester = remote.semester_aktif;
-      if (remote.pin_login) localStorage.setItem('cerminajar_pin', remote.pin_login);
-      applyVisualTheme();
+    if (remote && typeof remote === 'object') {
+      if (isPengaturanDirty()) {
+        // Ada perubahan lokal yang belum tersimpan ke GAS — pertahankan nilai lokal
+        applyVisualTheme();
+      } else {
+        const merged = { ...state.pengaturan };
+        Object.entries(remote).forEach(([k, v]) => {
+          if (v !== undefined && v !== null) merged[k] = String(v);
+        });
+        state.pengaturan = saveLocalPengaturan(merged, { dirty: false });
+        if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;
+        applyVisualTheme();
+      }
     }
   } catch {
     // Tetap berjalan dengan pengaturan lokal jika API belum terhubung

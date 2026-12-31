@@ -35,7 +35,7 @@ export async function render(container, ctx) {
         <div class="grid-2">
           <input type="search" id="f-q" placeholder="Cari materi / refleksi..." value="${esc(filters.q)}" style="margin-bottom:0" />
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.4rem">
-            <select id="f-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${config.KELAS_LIST.map((k) => `<option ${filters.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+            <select id="f-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${filters.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
             <select id="f-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${config.MAPEL_LIST.map((m) => `<option ${filters.mapel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
             <input type="date" id="f-tgl" value="${esc(filters.tanggal)}" style="margin-bottom:0" />
           </div>
@@ -82,18 +82,22 @@ export async function render(container, ctx) {
       `;
       wrap.querySelector('#tpl-form').onsubmit = async (e) => {
         e.preventDefault();
-        const fd = new FormData(e.target);
-        await api.saveTemplate(Object.fromEntries(fd));
-        templateList = await api.listTemplate();
-        toast('Template disimpan', 'ok');
-        closeDialog();
+        try {
+          const fd = new FormData(e.target);
+          await api.saveTemplate(Object.fromEntries(fd));
+          templateList = await api.listTemplate();
+          toast('Template disimpan', 'ok');
+          closeDialog();
+        } catch (err) { toast('Gagal menyimpan template: ' + err.message, 'err'); }
       };
       wrap.querySelectorAll('[data-del-tpl]').forEach((b) => {
         b.onclick = async () => {
-          await api.deleteTemplate(b.dataset.delTpl);
-          templateList = await api.listTemplate();
-          toast('Template dihapus');
-          closeDialog();
+          try {
+            await api.deleteTemplate(b.dataset.delTpl);
+            templateList = await api.listTemplate();
+            toast('Template dihapus');
+            closeDialog();
+          } catch (err) { toast('Gagal menghapus template: ' + err.message, 'err'); }
         };
       });
       openDialog('Template Jurnal Cepat', wrap);
@@ -173,7 +177,7 @@ export async function render(container, ctx) {
         <div class="card">
           <h3>Foto Tugas (maks 10 MB, otomatis dikompres)</h3>
           <input type="file" id="inp-foto" accept="image/*" />
-          <div id="foto-preview">${j.link_foto ? `<a href="${esc(j.link_foto)}" target="_blank" rel="noopener">Foto tersimpan saat ini</a>` : ''}</div>
+          <div id="foto-preview">${j.link_foto ? `<div class="foto-thumb-wrap" style="margin-top:0.5rem"><img src="${esc(j.link_foto)}" id="saved-foto-zoom" class="foto-thumb" alt="Foto tugas tersimpan" /><button type="button" class="btn btn-sm btn-secondary" id="saved-foto-zoom-btn">🔍 Perbesar Foto</button></div>` : ''}</div>
         </div>
 
         <div class="sticky-actions">
@@ -201,6 +205,11 @@ export async function render(container, ctx) {
       container.querySelector('#inp-pke').value = r.pertemuan_ke || '';
     };
 
+    const savedFotoImg = container.querySelector('#saved-foto-zoom');
+    const savedFotoBtn = container.querySelector('#saved-foto-zoom-btn');
+    if (savedFotoImg) savedFotoImg.onclick = () => openPhotoLightbox(j.link_foto);
+    if (savedFotoBtn) savedFotoBtn.onclick = () => openPhotoLightbox(j.link_foto);
+
     let pendingFoto = null;
     container.querySelector('#inp-foto').onchange = async (e) => {
       const file = e.target.files?.[0];
@@ -219,6 +228,8 @@ export async function render(container, ctx) {
 
     container.querySelector('#jurnal-form').onsubmit = async (e) => {
       e.preventDefault();
+      const submitBtn = e.target.querySelector('button[type="submit"]');
+      if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Menyimpan...'; }
       const fd = Object.fromEntries(new FormData(e.target));
       if (j.id) fd.id = j.id;
       try {
@@ -236,6 +247,7 @@ export async function render(container, ctx) {
         draw();
       } catch (err) {
         toast(err.message, 'err');
+        if (submitBtn) { submitBtn.disabled = false; submitBtn.textContent = '💾 Simpan Jurnal'; }
       }
     };
   }

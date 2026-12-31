@@ -26,11 +26,13 @@ export async function render(container, ctx) {
       e.preventDefault();
       const body = Object.fromEntries(new FormData(e.target));
       if (existing?.id_rencana) body.id_rencana = existing.id_rencana;
-      await api.saveRencana(body);
-      list = await api.listRencana({ semester: state.semester });
-      closeDialog();
-      toast('Rencana disimpan', 'ok');
-      draw();
+      try {
+        await api.saveRencana(body);
+        list = await api.listRencana({ semester: state.semester });
+        closeDialog();
+        toast('Rencana disimpan', 'ok');
+        draw();
+      } catch (err) { toast('Gagal menyimpan rencana: ' + err.message, 'err'); }
     };
     openDialog(existing ? 'Edit Rencana' : 'Tambah Rencana Materi', div);
   }
@@ -48,7 +50,7 @@ export async function render(container, ctx) {
       </div>
       <div class="card">
         <div class="grid-2">
-          <select id="r-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${config.KELAS_LIST.map((k) => `<option ${filter.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+          <select id="r-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${filter.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
           <select id="r-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${config.MAPEL_LIST.map((m) => `<option ${filter.mapel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
         </div>
         <p class="muted" style="margin-top:0.6rem">Progress: ${selesai}/${filtered.length} selesai (${persen}%)</p>
@@ -79,26 +81,30 @@ export async function render(container, ctx) {
       const div = document.createElement('div');
       div.innerHTML = `<p class="muted">Header CSV: <code>kelas;mapel;semester;pertemuan_ke;materi;tp;indikator</code></p><textarea id="csv-ren" rows="6" placeholder="Tempel isi CSV di sini..."></textarea><button type="button" class="btn btn-primary btn-sm" id="do-imp">Import</button>`;
       div.querySelector('#do-imp').onclick = async () => {
-        const res = await api.importRencana(div.querySelector('#csv-ren').value, state.semester);
-        list = await api.listRencana({ semester: state.semester });
-        closeDialog();
-        toast(`${res.added} rencana berhasil diimpor`, 'ok');
-        draw();
+        try {
+          const res = await api.importRencana(div.querySelector('#csv-ren').value, state.semester);
+          list = await api.listRencana({ semester: state.semester });
+          closeDialog();
+          toast(`${res.added} rencana berhasil diimpor`, 'ok');
+          draw();
+        } catch (err) { toast('Gagal import rencana: ' + err.message, 'err'); }
       };
       openDialog('Import Rencana CSV', div);
     };
     container.querySelector('#btn-copy-sem').onclick = () => {
       const div = document.createElement('div');
       div.innerHTML = `
-        <label>Dari Semester</label><select id="cp-from">${getSemesterOptions().map((s) => `<option>${s}</option>`).join('')}</select>
-        <label>Ke Semester</label><select id="cp-to">${getSemesterOptions().map((s) => `<option ${s !== state.semester ? '' : 'selected'}>${s}</option>`).join('')}</select>
+        <label>Dari Semester</label><select id="cp-from">${getSemesterOptions().map((s) => `<option ${s === state.semester ? 'selected' : ''}>${s}</option>`).join('')}</select>
+        <label>Ke Semester</label><select id="cp-to">${getSemesterOptions().map((s) => `<option ${s !== state.semester ? 'selected' : ''}>${s}</option>`).join('')}</select>
         <button type="button" class="btn btn-primary btn-sm" id="do-cp">Salin</button>`;
       div.querySelector('#do-cp').onclick = async () => {
-        const res = await api.copyRencanaSemester({ fromSemester: div.querySelector('#cp-from').value, toSemester: div.querySelector('#cp-to').value });
-        list = await api.listRencana({ semester: state.semester });
-        closeDialog();
-        toast(`${res.copied} rencana disalin`, 'ok');
-        draw();
+        try {
+          const res = await api.copyRencanaSemester({ fromSemester: div.querySelector('#cp-from').value, toSemester: div.querySelector('#cp-to').value });
+          list = await api.listRencana({ semester: state.semester });
+          closeDialog();
+          toast(`${res.copied} rencana disalin`, 'ok');
+          draw();
+        } catch (err) { toast('Gagal menyalin semester: ' + err.message, 'err'); }
       };
       openDialog('Salin Rencana Semester', div);
     };
@@ -106,10 +112,12 @@ export async function render(container, ctx) {
     container.querySelectorAll('[data-del]').forEach((b) => {
       b.onclick = async () => {
         if (!await confirmDialog('Hapus Rencana', 'Yakin menghapus rencana ini?')) return;
-        await api.deleteRencana(b.dataset.del);
-        list = await api.listRencana({ semester: state.semester });
-        toast('Rencana dihapus', 'ok');
-        draw();
+        try {
+          await api.deleteRencana(b.dataset.del);
+          list = await api.listRencana({ semester: state.semester });
+          toast('Rencana dihapus', 'ok');
+          draw();
+        } catch (err) { toast('Gagal menghapus rencana: ' + err.message, 'err'); }
       };
     });
   }

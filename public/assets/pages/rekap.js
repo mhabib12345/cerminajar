@@ -1,7 +1,7 @@
 import { downloadCsvBlob } from '../api.js';
 
 export async function render(container, ctx) {
-  const { api, state, config, esc, toast } = ctx;
+  const { api, state, config, esc, toast, getKelasOptions } = ctx;
   const f = { kelas: '', mapel: '', from: '', to: '' };
 
   async function draw() {
@@ -15,9 +15,11 @@ export async function render(container, ctx) {
     const perWeek = {};
     jurnal.forEach((j) => {
       perMapel[j.mapel] = (perMapel[j.mapel] || 0) + 1;
-      const d = new Date(j.tanggal + 'T00:00:00');
-      const wk = `M${Math.ceil(d.getDate() / 7)}`;
-      perWeek[wk] = (perWeek[wk] || 0) + 1;
+      const d = new Date(String(j.tanggal || '') + 'T00:00:00');
+      if (!Number.isNaN(d.getTime())) {
+        const wk = `M${Math.ceil(d.getDate() / 7)}`;
+        perWeek[wk] = (perWeek[wk] || 0) + 1;
+      }
     });
 
     container.innerHTML = `
@@ -32,7 +34,7 @@ export async function render(container, ctx) {
         </div>
         <div class="grid-2">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
-            <select id="rk-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${config.KELAS_LIST.map((k) => `<option ${f.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+            <select id="rk-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${f.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
             <select id="rk-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${config.MAPEL_LIST.map((m) => `<option ${f.mapel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
@@ -70,14 +72,18 @@ export async function render(container, ctx) {
     container.querySelector('#rk-from').onchange = (e) => { f.from = e.target.value; draw(); };
     container.querySelector('#rk-to').onchange = (e) => { f.to = e.target.value; draw(); };
     container.querySelector('#exp-jurnal').onclick = async () => {
-      const res = await api.exportCSV({ type: 'jurnal', semester: state.semester, ...f });
-      downloadCsvBlob(res.filename, res.csvText);
-      toast('CSV Jurnal diunduh (;)', 'ok');
+      try {
+        const res = await api.exportCSV({ type: 'jurnal', semester: state.semester, ...f });
+        downloadCsvBlob(res.filename, res.csvText);
+        toast('CSV Jurnal diunduh (;)', 'ok');
+      } catch (err) { toast('Gagal ekspor CSV: ' + err.message, 'err'); }
     };
     container.querySelector('#exp-tp').onclick = async () => {
-      const res = await api.exportCSV({ type: 'rekap_tp', semester: state.semester, kelas: f.kelas, mapel: f.mapel });
-      downloadCsvBlob(res.filename, res.csvText);
-      toast('CSV Rekap TP diunduh (;)', 'ok');
+      try {
+        const res = await api.exportCSV({ type: 'rekap_tp', semester: state.semester, kelas: f.kelas, mapel: f.mapel });
+        downloadCsvBlob(res.filename, res.csvText);
+        toast('CSV Rekap TP diunduh (;)', 'ok');
+      } catch (err) { toast('Gagal ekspor CSV TP: ' + err.message, 'err'); }
     };
     container.querySelector('#exp-pdf').onclick = () => window.print();
 
