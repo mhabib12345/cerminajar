@@ -5,6 +5,8 @@ export async function render(container, ctx) {
     api.listKegiatanKustom().catch(() => []),
     api.listSiswa().catch(() => []),
   ]);
+  const localKelas = localStorage.getItem('cerminajar_kelas_ampu') || '';
+  if (!peng.kelas_ampu && localKelas) peng.kelas_ampu = localKelas;
   state.pengaturan = { ...state.pengaturan, ...peng };
   let tab = 'jam';
 
@@ -44,7 +46,9 @@ export async function render(container, ctx) {
       body.querySelector('#jam-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
-        const kelasChecked = fd.getAll('kelas_ampu_item');
+        const kelasChecked = Array.from(e.target.querySelectorAll('input[name="kelas_ampu_item"]:checked'))
+          .map((el) => String(el.value).trim())
+          .filter(Boolean);
         fd.delete('kelas_ampu_item');
         const data = Object.fromEntries(fd);
         data.kelas_ampu = kelasChecked.join(',');
@@ -172,7 +176,8 @@ export async function render(container, ctx) {
               <p class="muted" style="margin:-0.15rem 0 0.45rem;font-size:0.78rem">${srcNote}</p>
               <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.35rem;margin-bottom:0.85rem;font-size:0.82rem">
                 ${daftarKelas.map((k) => {
-                  const sel = String(peng.kelas_ampu || '').split(',').map((x) => x.trim()).filter(Boolean).includes(k);
+                  const selList = String(peng.kelas_ampu || localStorage.getItem('cerminajar_kelas_ampu') || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+                  const sel = selList.includes(String(k).trim().toLowerCase());
                   return `<label style="display:flex;align-items:center;font-weight:500;margin:0"><input type="checkbox" name="kelas_ampu_item" value="${esc(k)}" ${sel ? 'checked' : ''} />${esc(k)}</label>`;
                 }).join('')}
               </div>`;
@@ -216,8 +221,8 @@ export async function render(container, ctx) {
 
         try {
           const saved = await api.savePengaturan(data);
-          peng = { ...peng, ...saved };
-          state.pengaturan = { ...state.pengaturan, ...saved };
+          peng = { ...peng, ...saved, kelas_ampu: saved.kelas_ampu ?? data.kelas_ampu };
+          state.pengaturan = { ...state.pengaturan, ...peng };
           toast('Profil, tampilan & PIN tersimpan ke Google Sheets!', 'ok');
         } catch (err) {
           toast('Tersimpan lokal, tapi gagal ke GAS: ' + err.message, 'err');
