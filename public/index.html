@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="id" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>CerminAjar — Jurnal Mengajar SMP</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./assets/style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
+</head>
+<body>
+  <!-- 1. Splash / Welcome Screen CerminAjar (cermin, buku, pulpen) -->
+  <section id="splash-view" class="splash-screen" aria-label="Memuat CerminAjar">
+    <div class="splash-content">
+      <div class="splash-icon-box" aria-hidden="true">
+        <svg viewBox="0 0 64 64" width="46" height="46" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+          <ellipse cx="30" cy="24" rx="14" ry="17" />
+          <path d="M23 16c-1.8 2.2-2.6 5.2-2.4 8.2" stroke-width="2.2" opacity="0.85" />
+          <path d="M27 12.5c-.6.5-1.1 1.1-1.5 1.7" stroke-width="2.2" opacity="0.7" />
+          <path d="M12 43c5.5-2.2 12-2.2 18 1 6-3.2 12.5-3.2 18-1v11c-5.5-2-12-2-18 1.2-6-3.2-12.5-3.2-18-1.2V43z" fill="var(--primary)" />
+          <path d="M30 44v11.2" />
+          <path d="M44.5 34.5l9.5-9.5a2.6 2.6 0 0 1 3.7 3.7l-9.5 9.5-4.7 1.2 1-4.9z" fill="var(--primary)" />
+          <path d="M51 28l3.6 3.6" stroke-width="2" />
+        </svg>
+      </div>
+      <h1 class="splash-wordmark"><span class="w1">Cermin</span><span class="w2">Ajar</span></h1>
+      <div class="splash-divider"></div>
+      <p class="splash-subtitle">Menyiapkan ruang mengajar Anda...</p>
+      <div class="splash-progress"><div class="splash-progress-bar"></div></div>
+    </div>
+  </section>
+
+  <!-- 2. Layar PIN Login Rotary Dial (Telepon Jadul) -->
+  <main id="login-view" class="rotary-login-wrapper" hidden>
+    <div class="rotary-login-card">
+      <div class="lock-badge" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="4" y="11" width="16" height="10" rx="2.5" />
+          <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+        </svg>
+      </div>
+      <h2 class="rotary-title">Masukkan PIN</h2>
+      <p class="rotary-subtitle">Geser angka pada dial telepon ke tuas untuk membuka.</p>
+      <div id="pin-dots" class="pin-dots">
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+        <span class="pin-dot"></span><span class="pin-dot"></span><span class="pin-dot"></span>
+      </div>
+      <div class="rotary-stage">
+        <svg id="rotary-svg" class="rotary-svg" viewBox="0 0 300 300">
+          <circle cx="150" cy="150" r="136" class="dial-outer-rim" />
+          <circle cx="150" cy="150" r="126" class="dial-plate-bg" />
+          <g id="rotary-wheel" class="rotary-wheel"></g>
+          <circle cx="150" cy="150" r="54" class="dial-center-hub" />
+          <text x="150" y="155" text-anchor="middle" class="dial-hub-text">CERMINAJAR</text>
+          <path d="M 203 203 L 243 243" class="dial-lever-shadow" />
+          <polygon points="205,205 247,236 236,247" class="dial-lever" />
+        </svg>
+      </div>
+      <p class="rotary-hint">Putar lubang angka searah jarum jam ke tuas lalu lepas</p>
+      <div class="rotary-actions">
+        <button type="button" id="btn-pin-backspace" class="pill-btn">⌫ Hapus</button>
+        <button type="button" id="login-btn" class="pill-btn pill-btn-primary" disabled>Masuk</button>
+      </div>
+      <p id="login-error" class="form-error" hidden></p>
+    </div>
+  </main>
+
+  <!-- 3. Kerangka Utama Aplikasi -->
+  <div id="app-shell" class="app-shell" hidden>
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <span class="brand-mini" aria-hidden="true">
+          <svg viewBox="0 0 64 64" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+            <ellipse cx="30" cy="24" rx="14" ry="17" />
+            <path d="M12 43c5.5-2.2 12-2.2 18 1 6-3.2 12.5-3.2 18-1v11c-5.5-2-12-2-18 1.2-6-3.2-12.5-3.2-18-1.2V43z" />
+            <path d="M44.5 34.5l9.5-9.5a2.6 2.6 0 0 1 3.7 3.7l-9.5 9.5-4.7 1.2 1-4.9z" />
+          </svg>
+        </span>
+        <div>
+          <strong>CerminAjar</strong>
+          <small class="muted block">Kurikulum Merdeka</small>
+        </div>
+      </div>
+      <nav class="sb-nav">
+        <button type="button" class="sb-item" data-route="dashboard">🏠 Dashboard</button>
+        <button type="button" class="sb-item" data-route="jurnal">📝 Jurnal</button>
+        <button type="button" class="sb-item" data-route="jadwal">📅 Jadwal</button>
+        <button type="button" class="sb-item" data-route="rencana">🎯 Rencana</button>
+        <button type="button" class="sb-item" data-route="rekap">📊 Rekap &amp; Laporan</button>
+        <button type="button" class="sb-item" data-route="pengaturan">⚙️ Pengaturan &amp; Jam</button>
+      </nav>
+      <div class="sb-footer">
+        <button type="button" id="btn-sb-theme" class="icon-btn" title="Mode gelap">🌙</button>
+        <button type="button" id="btn-sb-lock" class="icon-btn" title="Kunci layar">🔒</button>
+      </div>
+    </aside>
+
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <span class="brand-mini mobile-only" aria-hidden="true">
+            <svg viewBox="0 0 64 64" width="20" height="20" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round">
+              <ellipse cx="30" cy="24" rx="14" ry="17" />
+              <path d="M12 43c5.5-2.2 12-2.2 18 1 6-3.2 12.5-3.2 18-1v11c-5.5-2-12-2-18 1.2-6-3.2-12.5-3.2-18-1.2V43z" />
+              <path d="M44.5 34.5l9.5-9.5a2.6 2.6 0 0 1 3.7 3.7l-9.5 9.5-4.7 1.2 1-4.9z" />
+            </svg>
+          </span>
+          <div>
+            <strong id="page-title">Dashboard</strong>
+            <small id="semester-badge" class="muted block"></small>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="icon-btn mobile-only" data-route="rekap" title="Rekap & Laporan">📊</button>
+          <button type="button" class="icon-btn mobile-only" data-route="pengaturan" title="Pengaturan & Jam">⚙️</button>
+          <button type="button" id="btn-theme-toggle" class="icon-btn mobile-only" title="Mode gelap">🌙</button>
+          <button type="button" id="btn-lock" class="icon-btn mobile-only" title="Kunci PIN">🔒</button>
+        </div>
+      </header>
+
+      <main id="page-container" class="page-container" aria-live="polite"></main>
+
+      <!-- Bottom Nav 4 Tab (Mobile) -->
+      <nav class="bottom-nav" aria-label="Navigasi utama">
+        <button type="button" class="nav-item" data-route="dashboard">
+          <span class="nav-icon">🏠</span><span>Dashboard</span>
+        </button>
+        <button type="button" class="nav-item" data-route="jurnal">
+          <span class="nav-icon">📝</span><span>Jurnal</span>
+        </button>
+        <button type="button" class="nav-item" data-route="jadwal">
+          <span class="nav-icon">📅</span><span>Jadwal</span>
+        </button>
+        <button type="button" class="nav-item" data-route="rencana">
+          <span class="nav-icon">🎯</span><span>Rencana</span>
+        </button>
+      </nav>
+    </div>
+  </div>
+
+  <!-- Dialog Konfirmasi Native -->
+  <dialog id="confirm-dialog" class="app-dialog">
+    <form method="dialog">
+      <h3 id="confirm-title">Konfirmasi</h3>
+      <p id="confirm-message" class="muted"></p>
+      <div class="dialog-actions">
+        <button value="cancel" class="btn btn-secondary">Batal</button>
+        <button id="confirm-ok-btn" value="ok" class="btn btn-danger">Ya, Hapus</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog Form / Drawer Detail -->
+  <dialog id="form-dialog" class="app-dialog app-dialog-wide">
+    <div class="dialog-header">
+      <h3 id="form-dialog-title">Detail</h3>
+      <button type="button" id="form-dialog-close" class="icon-btn" aria-label="Tutup">✕</button>
+    </div>
+    <div id="form-dialog-body"></div>
+  </dialog>
+
+  <!-- Lightbox Pop-up Zoom Foto Tugas -->
+  <dialog id="photo-dialog" class="photo-dialog" aria-label="Pratinjau foto tugas">
+    <div class="photo-toolbar">
+      <div class="photo-toolbar-group">
+        <button type="button" id="photo-zoom-out" class="photo-btn" aria-label="Perkecil">−</button>
+        <span id="photo-zoom-label" class="photo-zoom-label">100%</span>
+        <button type="button" id="photo-zoom-in" class="photo-btn" aria-label="Perbesar">+</button>
+        <button type="button" id="photo-zoom-reset" class="photo-btn" aria-label="Reset zoom">Reset</button>
+      </div>
+      <div class="photo-toolbar-group">
+        <a id="photo-open-new" href="#" target="_blank" rel="noopener" class="photo-btn">Buka Asli</a>
+        <button type="button" id="photo-close" class="photo-btn" aria-label="Tutup">✕</button>
+      </div>
+    </div>
+    <div id="photo-stage" class="photo-stage">
+      <img id="photo-zoom-img" src="" alt="Foto tugas" draggable="false" />
+    </div>
+  </dialog>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./assets/app.js"></script>
+</body>
+</html>
