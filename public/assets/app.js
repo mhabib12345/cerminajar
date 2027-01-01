@@ -463,8 +463,8 @@ function initRotaryDial() {
     const r = svg.getBoundingClientRect();
     return (Math.atan2(((ev.clientY - r.top) / r.height) * 300 - 150, ((ev.clientX - r.left) / r.width) * 300 - 150) * 180) / Math.PI;
   };
-  const rotateTo = (deg, anim) => {
-    wheel.style.transition = anim ? 'transform 0.36s cubic-bezier(0.22,1,0.36,1)' : 'none';
+  const rotateTo = (deg, animMs = 320) => {
+    wheel.style.transition = animMs ? `transform ${animMs}ms cubic-bezier(0.22,1,0.36,1)` : 'none';
     wheel.style.transform = `rotate(${deg}deg)`;
   };
   const pushDigit = (d) => {
@@ -482,6 +482,7 @@ function initRotaryDial() {
     const y = 150 + 92 * Math.sin(rad);
     const g = document.createElementNS(NS, 'g');
     g.setAttribute('class', 'dial-hole');
+    g.setAttribute('data-digit', d);
     const c = document.createElementNS(NS, 'circle');
     c.setAttribute('cx', x.toFixed(1)); c.setAttribute('cy', y.toFixed(1)); c.setAttribute('r', '20');
     c.setAttribute('class', 'dial-hole-circle');
@@ -504,16 +505,16 @@ function initRotaryDial() {
     let delta = norm(angleOf(ev) - drag.start);
     if (delta > 315) delta = 0;
     drag.cur = Math.min(delta, drag.max);
-    rotateTo(drag.cur, false);
+    rotateTo(drag.cur, 0);
   });
   const endDrag = () => {
     if (!drag) return;
     const { d, cur, max } = drag;
     drag = null;
     wheel.querySelectorAll('.is-active').forEach((el) => el.classList.remove('is-active'));
-    if (cur >= max * 0.55) { rotateTo(0, true); pushDigit(d); }
-    else if (cur < 6) { rotateTo(max, true); setTimeout(() => { rotateTo(0, true); pushDigit(d); }, 160); }
-    else rotateTo(0, true);
+    if (cur >= max * 0.55) { rotateTo(0, 320); pushDigit(d); }
+    else if (cur < 6) { rotateTo(max, 220); setTimeout(() => { rotateTo(0, 260); pushDigit(d); }, 190); }
+    else rotateTo(0, 280);
   };
   svg.addEventListener('pointerup', endDrag);
   svg.addEventListener('pointercancel', endDrag);
@@ -521,11 +522,52 @@ function initRotaryDial() {
   document.getElementById('btn-pin-backspace').onclick = () => { pinBuf = pinBuf.slice(0, -1); updateDots(); };
   document.getElementById('login-btn').onclick = checkPin;
 
+  const keyQueue = [];
+  let keyAnimating = false;
+
+  const playNextKeySpin = () => {
+    if (keyAnimating || !keyQueue.length) return;
+    if (document.getElementById('login-view').hidden || pinBuf.length >= MAX_PIN) {
+      keyQueue.length = 0;
+      return;
+    }
+    const digit = keyQueue.shift();
+    const slot = SLOTS.find((s) => s.d === digit);
+    if (!slot) { playNextKeySpin(); return; }
+
+    keyAnimating = true;
+    const max = norm(LEVER - slot.angle);
+    const hole = wheel.querySelector(`.dial-hole[data-digit="${digit}"]`);
+    const goMs = Math.min(260, Math.max(120, Math.round(max * 0.85)));
+    const backMs = Math.min(240, Math.max(110, Math.round(max * 0.72)));
+
+    if (hole) hole.classList.add('is-active');
+    rotateTo(max, goMs);
+
+    setTimeout(() => {
+      pushDigit(digit);
+      rotateTo(0, backMs);
+      setTimeout(() => {
+        if (hole) hole.classList.remove('is-active');
+        keyAnimating = false;
+        playNextKeySpin();
+      }, backMs + 25);
+    }, goMs + 50);
+  };
+
   window.addEventListener('keydown', (ev) => {
     if (document.getElementById('login-view').hidden || !document.getElementById('splash-view').classList.contains('is-hidden')) return;
-    if (/^[0-9]$/.test(ev.key)) pushDigit(ev.key);
-    else if (ev.key === 'Backspace') { pinBuf = pinBuf.slice(0, -1); updateDots(); }
-    else if (ev.key === 'Enter' && pinBuf.length >= MIN_PIN) checkPin();
+    if (/^[0-9]$/.test(ev.key)) {
+      if (pinBuf.length + keyQueue.length >= MAX_PIN) return;
+      keyQueue.push(ev.key);
+      playNextKeySpin();
+    } else if (ev.key === 'Backspace') {
+      if (keyQueue.length) keyQueue.pop();
+      else { pinBuf = pinBuf.slice(0, -1); updateDots(); }
+    } else if (ev.key === 'Enter' && pinBuf.length >= MIN_PIN) {
+      keyQueue.length = 0;
+      checkPin();
+    }
   });
 }
 
