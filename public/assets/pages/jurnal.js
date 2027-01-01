@@ -1,7 +1,7 @@
 import { compressImageToBase64 } from '../api.js';
 
 export async function render(container, ctx) {
-  const { api, state, config, esc, todayStr, toast, confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getSemesterOptions } = ctx;
+  const { api, state, config, esc, todayStr, toast, confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getMapelOptions, getSemesterOptions, getJenjang, getSemesterJenis } = ctx;
   let mode = state.prefillJurnal?.openForm ? 'form' : 'list';
   let editing = state.prefillJurnal?.openForm ? { ...state.prefillJurnal, semester: state.semester } : null;
   const filterDate = state.prefillJurnal?.filterOnly ? state.prefillJurnal.tanggal : '';
@@ -9,7 +9,7 @@ export async function render(container, ctx) {
 
   let [jurnalList, rencanaList, templateList] = await Promise.all([
     api.listJurnal({ semester: state.semester }).catch(() => []),
-    api.listRencana({ semester: state.semester }).catch(() => []),
+    api.listRencana({}).catch(() => []),
     api.listTemplate().catch(() => []),
   ]);
 
@@ -36,7 +36,7 @@ export async function render(container, ctx) {
           <input type="search" id="f-q" placeholder="Cari materi / refleksi..." value="${esc(filters.q)}" style="margin-bottom:0" />
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:0.4rem">
             <select id="f-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${filters.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
-            <select id="f-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${config.MAPEL_LIST.map((m) => `<option ${filters.mapel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
+            <select id="f-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${getMapelOptions().map((m) => `<option ${filters.mapel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
             <input type="date" id="f-tgl" value="${esc(filters.tanggal)}" style="margin-bottom:0" />
           </div>
         </div>
@@ -132,7 +132,6 @@ export async function render(container, ctx) {
 
   function drawForm() {
     const j = editing || {};
-    const availRencana = rencanaList.filter((r) => r.status !== 'selesai' || r.id_rencana === j.id_rencana);
 
     container.innerHTML = `
       <form id="jurnal-form">
@@ -141,17 +140,17 @@ export async function render(container, ctx) {
           ${templateList.length ? `<label>Pakai Template Cepat</label><select id="pick-tpl"><option value="">— Pilih template —</option>${templateList.map((t, i) => `<option value="${i}">${esc(t.nama)}</option>`).join('')}</select>` : ''}
           <div class="grid-2">
             <div><label>Tanggal</label><input type="date" name="tanggal" value="${esc(j.tanggal || todayStr())}" required /></div>
-            <div><label>Semester</label><select name="semester">${getSemesterOptions().map((s) => `<option ${(j.semester || state.semester) === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
+            <div><label>Semester</label><select name="semester" id="inp-semester">${getSemesterOptions().map((s) => `<option ${(j.semester || state.semester) === s ? 'selected' : ''}>${s}</option>`).join('')}</select></div>
           </div>
           <div class="grid-2">
-            <div><label>Kelas</label><select name="kelas" required>${getKelasOptions().map((k) => `<option ${j.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
-            <div><label>Mapel</label><select name="mapel" required>${config.MAPEL_LIST.map((m) => `<option ${(j.mapel || state.pengaturan.mapel_default) === m ? 'selected' : ''}>${m}</option>`).join('')}</select></div>
+            <div><label>Kelas</label><select name="kelas" id="inp-kelas" required>${getKelasOptions().map((k) => `<option ${j.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select></div>
+            <div><label>Mapel</label><select name="mapel" id="inp-mapel" required>${getMapelOptions().map((m) => `<option ${(j.mapel || state.pengaturan.mapel_default) === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
           </div>
-          <label>Pertemuan Rencana (opsional — auto-fill materi &amp; TP)</label>
+          <label>Pilih dari Master TP – Materi – Indikator (otomatis sesuai Kelas, Mapel &amp; Semester)</label>
           <select name="id_rencana" id="pick-rencana">
-            <option value="">— Di luar rencana —</option>
-            ${availRencana.map((r) => `<option value="${esc(r.id_rencana)}" ${j.id_rencana === r.id_rencana ? 'selected' : ''}>${esc(r.kelas)} ${esc(r.mapel)} P-${r.pertemuan_ke}: ${esc(r.materi)}</option>`).join('')}
+            <option value="">— Pilih materi / isi manual —</option>
           </select>
+          <p id="indikator-preview" class="muted" style="font-size:0.78rem;margin:-0.35rem 0 0.65rem" hidden></p>
           <input type="hidden" name="pertemuan_ke" id="inp-pke" value="${esc(j.pertemuan_ke || '')}" />
           <label>Materi</label><input type="text" name="materi" id="inp-materi" value="${esc(j.materi || '')}" required placeholder="Topik pembelajaran hari ini" />
           <label>Tujuan Pembelajaran (TP)</label><textarea name="tujuan" id="inp-tp" rows="2">${esc(j.tujuan || '')}</textarea>
@@ -197,12 +196,60 @@ export async function render(container, ctx) {
       };
     }
 
-    container.querySelector('#pick-rencana').onchange = (e) => {
-      const r = rencanaList.find((x) => x.id_rencana === e.target.value);
-      if (!r) { container.querySelector('#inp-pke').value = ''; return; }
+    const pickRen = container.querySelector('#pick-rencana');
+    const indPrev = container.querySelector('#indikator-preview');
+    const selKelas = container.querySelector('#inp-kelas');
+    const selMapel = container.querySelector('#inp-mapel');
+    const selSem = container.querySelector('#inp-semester');
+
+    function updateIndikatorPreview(r) {
+      if (r && r.indikator) {
+        indPrev.innerHTML = `<strong>Indikator:</strong> ${esc(r.indikator)}`;
+        indPrev.hidden = false;
+      } else {
+        indPrev.hidden = true;
+      }
+    }
+
+    function updateMasterDropdown(preserveId) {
+      const jenjang = getJenjang(selKelas.value);
+      const mapel = String(selMapel.value || '').toLowerCase();
+      const semJenis = getSemesterJenis(selSem.value);
+      const matched = rencanaList
+        .filter((r) =>
+          getJenjang(r.kelas) === jenjang &&
+          String(r.mapel || '').toLowerCase() === mapel &&
+          getSemesterJenis(r.semester) === semJenis
+        )
+        .sort((a, b) => Number(a.pertemuan_ke || 0) - Number(b.pertemuan_ke || 0));
+
+      const targetId = preserveId !== undefined ? preserveId : pickRen.value;
+      if (matched.length) {
+        pickRen.innerHTML = `<option value="">— Pilih dari ${matched.length} data Master (Kelas ${esc(jenjang)} • ${esc(semJenis)}) —</option>` +
+          matched.map((r) => `<option value="${esc(r.id_rencana)}" ${String(targetId) === String(r.id_rencana) ? 'selected' : ''}>${r.pertemuan_ke ? 'P-' + esc(r.pertemuan_ke) + ': ' : ''}${esc(r.materi)}</option>`).join('');
+      } else {
+        pickRen.innerHTML = `<option value="">— Belum ada Master TP Kelas ${esc(jenjang)} ${esc(semJenis)} (${esc(selMapel.value)}) —</option>`;
+      }
+      const cur = matched.find((x) => String(x.id_rencana) === String(pickRen.value));
+      updateIndikatorPreview(cur);
+    }
+
+    updateMasterDropdown(j.id_rencana || '');
+    selKelas.onchange = () => updateMasterDropdown('');
+    selMapel.onchange = () => updateMasterDropdown('');
+    selSem.onchange = () => updateMasterDropdown('');
+
+    pickRen.onchange = (e) => {
+      const r = rencanaList.find((x) => String(x.id_rencana) === String(e.target.value));
+      if (!r) {
+        container.querySelector('#inp-pke').value = '';
+        updateIndikatorPreview(null);
+        return;
+      }
       container.querySelector('#inp-materi').value = r.materi || '';
       container.querySelector('#inp-tp').value = r.tp || '';
       container.querySelector('#inp-pke').value = r.pertemuan_ke || '';
+      updateIndikatorPreview(r);
     };
 
     const savedFotoImg = container.querySelector('#saved-foto-zoom');
@@ -240,7 +287,7 @@ export async function render(container, ctx) {
         }
         [jurnalList, rencanaList] = await Promise.all([
           api.listJurnal({ semester: state.semester }),
-          api.listRencana({ semester: state.semester }),
+          api.listRencana({}),
         ]);
         toast('Jurnal tersimpan', 'ok');
         mode = 'list';

@@ -322,6 +322,14 @@ export async function render(container, ctx) {
           <h3>Profil Mengajar (Default Otomatis)</h3>
           <label>Mapel Default (otomatis terpilih di Jurnal, Jadwal &amp; Rencana)</label>
           <select name="mapel_default">${config.MAPEL_LIST.map((m) => `<option ${(peng.mapel_default || 'Matematika') === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
+          <label>Mapel yang Diampu (kosongkan = tampilkan semua mapel)</label>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.35rem;margin-bottom:0.85rem;font-size:0.82rem">
+            ${config.MAPEL_LIST.map((m) => {
+              const selList = String(peng.mapel_ampu ?? '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+              const sel = selList.includes(String(m).trim().toLowerCase());
+              return `<label style="display:flex;align-items:center;font-weight:500;margin:0"><input type="checkbox" name="mapel_ampu_item" value="${esc(m)}" ${sel ? 'checked' : ''} />${esc(m)}</label>`;
+            }).join('')}
+          </div>
           ${(() => {
             const kelasDariSiswa = [...new Set(siswa.map((s) => String(s.Kelas || '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'id'));
             const daftarKelas = kelasDariSiswa.length ? kelasDariSiswa : config.KELAS_LIST;
@@ -339,11 +347,28 @@ export async function render(container, ctx) {
                 }).join('')}
               </div>`;
           })()}
-          <h3>Warna, Font &amp; PIN Rotary Dial</h3>
-          <div class="grid-2">
-            <div><label>Warna Dasar</label><input type="color" name="warna_dasar" value="${esc(peng.warna_dasar || '#1e3a5f')}" /></div>
-            <div><label>Warna Aksen</label><input type="color" name="warna_aksen" value="${esc(peng.warna_aksen || '#2e7d5b')}" /></div>
+          <h3>Tema (Warna Dasar / Tint), Font &amp; PIN</h3>
+          <label>Preset Warna Dasar</label>
+          <div style="display:flex;gap:0.5rem;flex-wrap:wrap;align-items:center;margin-bottom:0.75rem" id="preset-swatches">
+            ${[
+              { hex: '#3d2e22', label: 'Espresso' },
+              { hex: '#2f5d50', label: 'Hijau Pinus' },
+              { hex: '#1e3a5f', label: 'Biru Klasik' },
+              { hex: '#7c4d6b', label: 'Plum' },
+              { hex: '#a8553a', label: 'Terakota' },
+              { hex: '#334155', label: 'Slate' },
+            ].map((sw) => `<button type="button" data-swatch="${sw.hex}" title="${sw.label}" style="width:32px;height:32px;border-radius:50%;border:2px solid ${(peng.warna_dasar || '#3d2e22').toLowerCase() === sw.hex ? 'var(--text)' : 'transparent'};background:${sw.hex};cursor:pointer"></button>`).join('')}
           </div>
+          <div class="grid-2">
+            <div><label>Warna Dasar (kustom)</label><input type="color" name="warna_dasar" id="inp-warna-dasar" value="${esc(peng.warna_dasar || '#3d2e22')}" /></div>
+            <div><label>Warna Aksen (progress / simpan)</label><input type="color" name="warna_aksen" id="inp-warna-aksen" value="${esc(peng.warna_aksen || '#2f9e58')}" /></div>
+          </div>
+          <label>Gaya Tint / Header Tema</label>
+          <select name="tema_tint" id="inp-tema-tint">
+            <option value="pastel" ${(peng.tema_tint || 'pastel') === 'pastel' ? 'selected' : ''}>Pastel Hangat (gaya ZeroSlip)</option>
+            <option value="netral" ${peng.tema_tint === 'netral' ? 'selected' : ''}>Minimalis Netral (putih bersih)</option>
+            <option value="pekat" ${peng.tema_tint === 'pekat' ? 'selected' : ''}>Header Pekat (kontras tegas)</option>
+          </select>
           <label>Font Aplikasi</label>
           <select name="font">${Object.keys(config.FONT_MAP).map((f) => `<option ${peng.font === f ? 'selected' : ''}>${f}</option>`).join('')}</select>
           <label>PIN Login (4–6 angka)</label>
@@ -351,15 +376,39 @@ export async function render(container, ctx) {
           <button type="submit" class="btn btn-primary" id="btn-save-theme">Simpan Tampilan &amp; PIN</button>
         </form>
       `;
+      const previewTheme = () => {
+        ctx.applyVisualTheme({
+          ...state.pengaturan,
+          warna_dasar: body.querySelector('#inp-warna-dasar').value,
+          warna_aksen: body.querySelector('#inp-warna-aksen').value,
+          tema_tint: body.querySelector('#inp-tema-tint').value,
+        });
+      };
+      body.querySelectorAll('[data-swatch]').forEach((sw) => {
+        sw.onclick = () => {
+          body.querySelector('#inp-warna-dasar').value = sw.dataset.swatch;
+          body.querySelectorAll('[data-swatch]').forEach((x) => { x.style.borderColor = x === sw ? 'var(--text)' : 'transparent'; });
+          previewTheme();
+        };
+      });
+      body.querySelector('#inp-warna-dasar').oninput = previewTheme;
+      body.querySelector('#inp-warna-aksen').oninput = previewTheme;
+      body.querySelector('#inp-tema-tint').onchange = previewTheme;
+
       body.querySelector('#theme-form').onsubmit = async (e) => {
         e.preventDefault();
         const fd = new FormData(e.target);
+        const mapelChecked = Array.from(e.target.querySelectorAll('input[name="mapel_ampu_item"]:checked'))
+          .map((el) => String(el.value).trim())
+          .filter(Boolean);
+        fd.delete('mapel_ampu_item');
         const kelasChecked = Array.from(e.target.querySelectorAll('input[name="kelas_ampu_item"]:checked'))
           .map((el) => String(el.value).trim())
           .filter(Boolean);
         fd.delete('kelas_ampu_item');
         const data = Object.fromEntries(fd);
         data.kelas_ampu = kelasChecked.join(',');
+        data.mapel_ampu = mapelChecked.join(',');
         data.tahun_ajaran = String(data.tahun_ajaran || '2026/2027').trim();
         data.semester_jenis = data.semester_jenis === 'Genap' ? 'Genap' : 'Ganjil';
         data.semester_aktif = `${data.semester_jenis} ${data.tahun_ajaran}`;
@@ -377,7 +426,7 @@ export async function render(container, ctx) {
 
         try {
           const saved = await api.savePengaturan(data);
-          peng = { ...state.pengaturan, ...saved, kelas_ampu: saved.kelas_ampu ?? data.kelas_ampu };
+          peng = { ...state.pengaturan, ...saved, kelas_ampu: saved.kelas_ampu ?? data.kelas_ampu, mapel_ampu: saved.mapel_ampu ?? data.mapel_ampu };
           state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
           toast('Profil, tampilan & PIN tersimpan ke Google Sheets!', 'ok');
           draw();

@@ -1,5 +1,5 @@
 export async function render(container, ctx) {
-  const { api, state, config, esc, todayStr, toast, openDialog, closeDialog, confirmDialog, getKelasOptions, navigate } = ctx;
+  const { api, state, config, esc, todayStr, toast, openDialog, closeDialog, confirmDialog, getKelasOptions, getMapelOptions, navigate } = ctx;
   const hariNames = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
   const todayHari = hariNames[new Date().getDay()];
   let selectedDay = config.HARI_LIST.includes(todayHari) ? todayHari : 'Senin';
@@ -32,7 +32,7 @@ export async function render(container, ctx) {
         ${existing ? '' : '<p class="muted" style="margin:-0.35rem 0 0.65rem;font-size:0.78rem">Tip: Isi <strong>Sampai Jam</strong> untuk langsung menambah 2–3 JP berurutan sekaligus.</p>'}
         <div class="grid-2">
           <div><label>Kelas</label><select name="kelas">${kelasOpts.map((k) => `<option ${existing?.kelas === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select></div>
-          <div><label>Mapel</label><select name="mapel">${config.MAPEL_LIST.map((m) => `<option ${(existing?.mapel || state.pengaturan.mapel_default) === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
+          <div><label>Mapel</label><select name="mapel">${getMapelOptions().map((m) => `<option ${(existing?.mapel || state.pengaturan.mapel_default) === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select></div>
         </div>
         <label>Ruang (opsional)</label><input type="text" name="ruang" value="${esc(existing?.ruang || '')}" placeholder="Kosongkan bila tidak perlu" />
         <div class="dialog-actions" style="flex-wrap:wrap">
@@ -65,7 +65,7 @@ export async function render(container, ctx) {
         if (!ok) return;
         try {
           await api.deleteJadwal(existing.hari, existing.jam_ke);
-          jadwal = await api.listJadwal();
+          jadwal = jadwal.filter((x) => !(x.hari === existing.hari && Number(x.jam_ke) === Number(existing.jam_ke)));
           closeDialog();
           toast('Slot jadwal dihapus', 'ok');
           draw();
@@ -85,16 +85,31 @@ export async function render(container, ctx) {
         const jStart = Math.max(1, Number(fd.jam_ke || 1));
         const jEnd = existing ? jStart : Math.max(jStart, Number(fd.jam_selesai || jStart));
         if (jEnd - jStart > 11) throw new Error('Maksimal 12 jam berurutan dalam satu simpan.');
+        const items = [];
         for (let j = jStart; j <= jEnd; j++) {
-          await api.saveJadwal({
-            hari: fd.hari,
-            jam_ke: j,
-            kelas: fd.kelas,
-            mapel: fd.mapel,
-            ruang: fd.ruang || '',
-          });
+          items.push({ hari: fd.hari, jam_ke: j, kelas: fd.kelas, mapel: fd.mapel, ruang: fd.ruang || '' });
         }
-        jadwal = await api.listJadwal();
+        if (items.length === 1) {
+          const saved = await api.saveJadwal(items[0]);
+          jadwal = jadwal.filter((x) => !(x.hari === saved.hari && Number(x.jam_ke) === Number(saved.jam_ke)));
+          jadwal.push(saved);
+        } else {
+          try {
+            const res = await api.saveJadwalBatch(items);
+            const savedList = Array.isArray(res?.items) ? res.items : items;
+            savedList.forEach((s) => {
+              jadwal = jadwal.filter((x) => !(x.hari === s.hari && Number(x.jam_ke) === Number(s.jam_ke)));
+              jadwal.push(s);
+            });
+          } catch {
+            // Fallback jika gas/Code.gs belum diperbarui ke versi batch
+            for (const it of items) {
+              const saved = await api.saveJadwal(it);
+              jadwal = jadwal.filter((x) => !(x.hari === saved.hari && Number(x.jam_ke) === Number(saved.jam_ke)));
+              jadwal.push(saved);
+            }
+          }
+        }
         closeDialog();
         toast(jEnd > jStart ? `Jadwal Jam ${jStart}–${jEnd} disimpan (${jEnd - jStart + 1} JP)` : 'Jadwal disimpan', 'ok');
         draw();
@@ -130,10 +145,21 @@ export async function render(container, ctx) {
       btn.disabled = true;
       btn.textContent = 'Menyalin...';
       try {
-        for (const s of srcSlots) {
-          await api.saveJadwal({ hari: to, jam_ke: s.jam_ke, kelas: s.kelas, mapel: s.mapel, ruang: s.ruang || '' });
+        const copyItems = srcSlots.map((s) => ({ hari: to, jam_ke: Number(s.jam_ke), kelas: s.kelas, mapel: s.mapel, ruang: s.ruang || '' }));
+        try {
+          const res = await api.saveJadwalBatch(copyItems);
+          const savedList = Array.isArray(res?.items) ? res.items : copyItems;
+          savedList.forEach((s) => {
+            jadwal = jadwal.filter((x) => !(x.hari === s.hari && Number(x.jam_ke) === Number(s.jam_ke)));
+            jadwal.push(s);
+          });
+        } catch {
+          for (const it of copyItems) {
+            const saved = await api.saveJadwal(it);
+            jadwal = jadwal.filter((x) => !(x.hari === saved.hari && Number(x.jam_ke) === Number(saved.jam_ke)));
+            jadwal.push(saved);
+          }
         }
-        jadwal = await api.listJadwal();
         selectedDay = to;
         closeDialog();
         toast(`${srcSlots.length} slot disalin dari ${from} ke ${to}`, 'ok');

@@ -27,7 +27,7 @@ const TITLES = {
   dashboard: 'Dashboard',
   jurnal: 'Jurnal Mengajar',
   jadwal: 'Jadwal Mengajar',
-  rencana: 'Rencana & TP',
+  rencana: 'Master TP & Materi',
   rekap: 'Rekap & Laporan',
   pengaturan: 'Pengaturan & Jam',
 };
@@ -41,11 +41,13 @@ const DEFAULT_PENGATURAN = {
   jam_mulai: '07:00',
   istirahat: '[{"setelah_jam":3,"durasi":15,"nama":"Istirahat 1"},{"setelah_jam":6,"durasi":30,"nama":"Ishoma"}]',
   override_hari: '{"Jumat":{"durasi_jam":35,"jumlah_jam":6,"jam_mulai":"07:00"},"Sabtu":{"aktif":false}}',
-  warna_dasar: '#1e3a5f',
-  warna_aksen: '#2e7d5b',
+  warna_dasar: '#3d2e22',
+  warna_aksen: '#2f9e58',
+  tema_tint: 'pastel',
   font: 'Inter',
   pin_login: '1234',
   mapel_default: 'Matematika',
+  mapel_ampu: '',
   kelas_ampu: '',
   tahun_ajaran: '2026/2027',
   semester_jenis: 'Ganjil',
@@ -85,6 +87,8 @@ export function loadLocalPengaturan() {
   if (!cached.pin_login && localStorage.getItem('cerminajar_pin')) merged.pin_login = localStorage.getItem('cerminajar_pin');
   if (!cached.mapel_default && localStorage.getItem('cerminajar_mapel_default')) merged.mapel_default = localStorage.getItem('cerminajar_mapel_default');
   if (cached.kelas_ampu === undefined && localStorage.getItem('cerminajar_kelas_ampu') !== null) merged.kelas_ampu = localStorage.getItem('cerminajar_kelas_ampu') || '';
+  if (cached.mapel_ampu === undefined && localStorage.getItem('cerminajar_mapel_ampu') !== null) merged.mapel_ampu = localStorage.getItem('cerminajar_mapel_ampu') || '';
+  if (!cached.tema_tint && localStorage.getItem('cerminajar_tema_tint')) merged.tema_tint = localStorage.getItem('cerminajar_tema_tint');
   if (!cached.tahun_ajaran && localStorage.getItem('cerminajar_tahun_ajaran')) merged.tahun_ajaran = localStorage.getItem('cerminajar_tahun_ajaran');
   if (!cached.semester_jenis && localStorage.getItem('cerminajar_semester_jenis')) merged.semester_jenis = localStorage.getItem('cerminajar_semester_jenis');
   if (!cached.semester_aktif && localStorage.getItem('cerminajar_semester')) merged.semester_aktif = localStorage.getItem('cerminajar_semester');
@@ -100,6 +104,8 @@ export function saveLocalPengaturan(peng, { dirty } = {}) {
     if (next.pin_login) localStorage.setItem('cerminajar_pin', String(next.pin_login));
     if (next.mapel_default) localStorage.setItem('cerminajar_mapel_default', String(next.mapel_default));
     if (next.kelas_ampu !== undefined) localStorage.setItem('cerminajar_kelas_ampu', String(next.kelas_ampu));
+    if (next.mapel_ampu !== undefined) localStorage.setItem('cerminajar_mapel_ampu', String(next.mapel_ampu));
+    if (next.tema_tint) localStorage.setItem('cerminajar_tema_tint', String(next.tema_tint));
     if (next.tahun_ajaran) localStorage.setItem('cerminajar_tahun_ajaran', String(next.tahun_ajaran));
     if (next.semester_jenis) localStorage.setItem('cerminajar_semester_jenis', String(next.semester_jenis));
     if (next.semester_aktif) localStorage.setItem('cerminajar_semester', String(next.semester_aktif));
@@ -139,6 +145,26 @@ export function getKelasOptions() {
   if (!raw) return APP_CONFIG.KELAS_LIST;
   const list = raw.split(',').map((s) => s.trim()).filter(Boolean);
   return list.length ? list : APP_CONFIG.KELAS_LIST;
+}
+
+export function getMapelOptions() {
+  const raw = String(state.pengaturan.mapel_ampu || '').trim();
+  if (!raw) return APP_CONFIG.MAPEL_LIST;
+  const list = raw.split(',').map((s) => s.trim()).filter(Boolean);
+  return list.length ? list : APP_CONFIG.MAPEL_LIST;
+}
+
+
+export function getJenjang(kelas) {
+  const s = String(kelas || '').trim().toUpperCase();
+  if (/^IX\b|^IX-|^9\b|^9[A-Z-]|KELAS\s*9/.test(s)) return '9';
+  if (/^VIII\b|^VIII-|^8\b|^8[A-Z-]|KELAS\s*8/.test(s)) return '8';
+  if (/^VII\b|^VII-|^7\b|^7[A-Z-]|KELAS\s*7/.test(s)) return '7';
+  return s;
+}
+
+export function getSemesterJenis(sem) {
+  return String(sem || '').toLowerCase().includes('genap') ? 'Genap' : 'Ganjil';
 }
 
 export function esc(s) {
@@ -244,13 +270,78 @@ export function openPhotoLightbox(url) {
   dlg.showModal();
 }
 
+function hexToRgb_(hex) {
+  const m = /^#?([0-9a-fA-F]{6})$/.exec(String(hex || '').trim());
+  if (!m) return { r: 61, g: 46, b: 34 };
+  const n = parseInt(m[1], 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+function mixHex_(hex, targetHex, ratio) {
+  const a = hexToRgb_(hex), b = hexToRgb_(targetHex);
+  const c = (v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, '0');
+  return '#' + c(a.r + (b.r - a.r) * ratio) + c(a.g + (b.g - a.g) * ratio) + c(a.b + (b.b - a.b) * ratio);
+}
+function luminance_(hex) {
+  const { r, g, b } = hexToRgb_(hex);
+  const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+}
+
 export function applyVisualTheme(peng = state.pengaturan) {
   const root = document.documentElement;
-  if (peng.warna_dasar) root.style.setProperty('--primary', peng.warna_dasar);
-  if (peng.warna_aksen) root.style.setProperty('--accent', peng.warna_aksen);
-  if (peng.font && APP_CONFIG.FONT_MAP[peng.font]) {
-    root.style.setProperty('--app-font', APP_CONFIG.FONT_MAP[peng.font]);
+  const isDark = root.getAttribute('data-theme') === 'dark';
+  const base = /^#[0-9a-fA-F]{6}$/.test(String(peng.warna_dasar || '')) ? peng.warna_dasar : '#3d2e22';
+  const st = root.style;
+
+  const tint = peng.tema_tint || 'pastel';
+  root.dataset.tint = tint;
+  if (isDark) {
+    const bright = luminance_(base) < 0.22 ? mixHex_(base, '#ffffff', 0.45) : base;
+    st.setProperty('--primary', bright);
+    st.setProperty('--primary-mid', mixHex_(bright, '#ffffff', 0.16));
+    st.setProperty('--on-primary', luminance_(bright) > 0.45 ? '#14110f' : '#ffffff');
+    st.setProperty('--outer-bg', '#0d0b09');
+    if (tint === 'netral') {
+      st.setProperty('--pastel', '#1f1a16');
+      st.setProperty('--primary-soft', '#26201a');
+      st.setProperty('--topbar-text', '#f3ede6');
+    } else if (tint === 'pekat') {
+      st.setProperty('--pastel', mixHex_(base, '#000000', 0.25));
+      st.setProperty('--primary-soft', mixHex_(base, '#14110f', 0.72));
+      st.setProperty('--topbar-text', '#f3ede6');
+    } else {
+      st.setProperty('--pastel', mixHex_(base, '#1a1511', 0.68));
+      st.setProperty('--primary-soft', mixHex_(base, '#14110f', 0.80));
+      st.setProperty('--topbar-text', '#f3ede6');
+    }
+  } else {
+    st.setProperty('--primary', base);
+    st.setProperty('--primary-mid', mixHex_(base, '#ffffff', 0.28));
+    st.setProperty('--on-primary', luminance_(base) > 0.55 ? '#1a1a1a' : '#ffffff');
+    if (tint === 'netral') {
+      st.setProperty('--pastel', '#ffffff');
+      st.setProperty('--primary-soft', '#f5f4f2');
+      st.setProperty('--outer-bg', '#f7f6f4');
+      st.setProperty('--topbar-text', '#1a1a1a');
+    } else if (tint === 'pekat') {
+      st.setProperty('--pastel', base);
+      st.setProperty('--primary-soft', mixHex_(base, '#ffffff', 0.90));
+      st.setProperty('--outer-bg', mixHex_(base, '#ffffff', 0.94));
+      st.setProperty('--topbar-text', luminance_(base) > 0.55 ? '#1a1a1a' : '#ffffff');
+    } else {
+      st.setProperty('--pastel', mixHex_(base, '#ffffff', 0.82));
+      st.setProperty('--primary-soft', mixHex_(base, '#ffffff', 0.92));
+      st.setProperty('--outer-bg', mixHex_(base, '#ffffff', 0.93));
+      st.setProperty('--topbar-text', '#1a1a1a');
+    }
   }
+
+  if (peng.warna_aksen) st.setProperty('--accent', peng.warna_aksen);
+  if (peng.font && APP_CONFIG.FONT_MAP[peng.font]) {
+    st.setProperty('--app-font', APP_CONFIG.FONT_MAP[peng.font]);
+  }
+  const tcMeta = document.querySelector('meta[name="theme-color"]');
+  if (tcMeta) tcMeta.setAttribute('content', isDark ? '#14110f' : base);
   const badge = document.getElementById('semester-badge');
   if (badge) badge.textContent = peng.semester_aktif || state.semester;
 }
@@ -453,7 +544,7 @@ export async function loadRoute(routeName) {
     const mod = await import(`./pages/${valid}.js`);
     await mod.render(container, {
       state, api, config: APP_CONFIG, esc, todayStr, toast,
-      confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getSemesterOptions, navigate: loadRoute,
+      confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getMapelOptions, getSemesterOptions, getJenjang, getSemesterJenis, navigate: loadRoute,
       applyVisualTheme, buildDayTimeline, loadLocalPengaturan, saveLocalPengaturan, isPengaturanDirty, normalizeTime,
     });
   } catch (err) {
@@ -469,6 +560,7 @@ function toggleDarkMode() {
     const el = document.getElementById(id);
     if (el) el.textContent = next === 'dark' ? '☀️' : '🌙';
   });
+  applyVisualTheme();
 }
 
 function lockScreen() {
@@ -490,6 +582,16 @@ async function boot() {
   ['btn-lock', 'btn-sb-lock'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.onclick = lockScreen;
+  });
+  ['btn-refresh', 'btn-sb-refresh'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) {
+      el.onclick = () => {
+        api.clearCache();
+        loadRoute(state.route);
+        toast('Data disegarkan dari Google Sheets');
+      };
+    }
   });
   document.getElementById('form-dialog-close').onclick = closeDialog;
   document.querySelectorAll('[data-route]').forEach((el) => {

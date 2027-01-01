@@ -1,7 +1,7 @@
 import { downloadCsvBlob } from '../api.js';
 
 export async function render(container, ctx) {
-  const { api, state, config, esc, toast, getKelasOptions } = ctx;
+  const { api, state, config, esc, toast, getKelasOptions, getMapelOptions } = ctx;
   const f = { kelas: '', mapel: '', from: '', to: '' };
 
   async function draw() {
@@ -35,7 +35,7 @@ export async function render(container, ctx) {
         <div class="grid-2">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
             <select id="rk-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${f.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
-            <select id="rk-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${config.MAPEL_LIST.map((m) => `<option ${f.mapel === m ? 'selected' : ''}>${m}</option>`).join('')}</select>
+            <select id="rk-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${getMapelOptions().map((m) => `<option ${f.mapel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
             <input type="date" id="rk-from" value="${esc(f.from)}" style="margin-bottom:0" />

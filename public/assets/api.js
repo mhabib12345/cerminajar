@@ -1,66 +1,180 @@
 /**
- * Wrapper API Frontend -> Cloudflare Pages Function (/api) -> GAS
- * Tanpa token/login server (single teacher); termasuk kompresi Canvas & Blob CSV (;)
+ * Wrapper API Frontend -> Cloudflare Worker (/api) -> GAS
+ * Dioptimasi dengan:
+ * 1. Cache GET di memori + sessionStorage (perpindahan tab instan)
+ * 2. Deduplikasi request GET yang sedang berjalan (in-flight)
+ * 3. Invalidasi cache terarah setiap kali ada operasi simpan/hapus (POST)
+ * 4. Kompresi foto Canvas API & Blob CSV (;)
  */
 const API_BASE = '/api';
 const MAX_RAW_PHOTO_BYTES = 10 * 1024 * 1024;
+const CACHE_PREFIX = 'ca_cache_v1:';
+const CACHE_TTL_MS = 120 * 1000; // 2 menit cache segar
 
-async function req(method, action, { params = {}, body = null } = {}) {
+const memCache = new Map();
+const inFlight = new Map();
+
+const INVALIDATE_MAP = {
+  saveJurnal: ['listJurnal', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  deleteJurnal: ['listJurnal', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  uploadFoto: ['listJurnal'],
+  saveJadwal: ['listJadwal'],
+  saveJadwalBatch: ['listJadwal'],
+  deleteJadwal: ['listJadwal'],
+  importSiswa: ['listSiswa'],
+  saveTemplate: ['listTemplate'],
+  deleteTemplate: ['listTemplate'],
+  saveRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  deleteRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  importRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  copyRencanaSemester: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  savePengaturan: ['getPengaturan'],
+  saveKegiatanKustom: ['listKegiatanKustom'],
+  deleteKegiatanKustom: ['listKegiatanKustom'],
+  applyPresetKegiatan: ['listKegiatanKustom'],
+};
+
+function makeCacheKey(action, params = {}) {
+  const entries = Object.entries(params)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .sort(([a], [b]) => a.localeCompare(b));
+  return `${action}?${entries.map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&')}`;
+}
+
+function readCache(key) {
+  const now = Date.now();
+  const mem = memCache.get(key);
+  if (mem && now - mem.ts < CACHE_TTL_MS) return mem.data;
+  try {
+    const raw = sessionStorage.getItem(CACHE_PREFIX + key);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && now - parsed.ts < CACHE_TTL_MS) {
+      memCache.set(key, parsed);
+      return parsed.data;
+    }
+    sessionStorage.removeItem(CACHE_PREFIX + key);
+  } catch { /* abaikan */ }
+  return null;
+}
+
+function writeCache(key, data) {
+  const entry = { ts: Date.now(), data };
+  memCache.set(key, entry);
+  try {
+    sessionStorage.setItem(CACHE_PREFIX + key, JSON.stringify(entry));
+  } catch { /* abaikan bila kuota penuh */ }
+}
+
+function invalidateActions(actions = []) {
+  if (!actions.length) return;
+  for (const k of Array.from(memCache.keys())) {
+    if (actions.some((a) => k.startsWith(a + '?'))) memCache.delete(k);
+  }
+  try {
+    const toDel = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const sk = sessionStorage.key(i);
+      if (sk && sk.startsWith(CACHE_PREFIX)) {
+        const inner = sk.slice(CACHE_PREFIX.length);
+        if (actions.some((a) => inner.startsWith(a + '?'))) toDel.push(sk);
+      }
+    }
+    toDel.forEach((sk) => sessionStorage.removeItem(sk));
+  } catch { /* abaikan */ }
+}
+
+export function clearApiCache() {
+  memCache.clear();
+  try {
+    const toDel = [];
+    for (let i = 0; i < sessionStorage.length; i++) {
+      const sk = sessionStorage.key(i);
+      if (sk && sk.startsWith(CACHE_PREFIX)) toDel.push(sk);
+    }
+    toDel.forEach((sk) => sessionStorage.removeItem(sk));
+  } catch { /* abaikan */ }
+}
+
+async function req(method, action, { params = {}, body = null, skipCache = false } = {}) {
   const url = new URL(`${window.location.origin}${API_BASE}`);
   url.searchParams.set('action', action);
+
   if (method === 'GET') {
+    const cacheKey = makeCacheKey(action, params);
+    if (!skipCache && action !== 'exportCSV') {
+      const hit = readCache(cacheKey);
+      if (hit !== null) return hit;
+      if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
+    }
     Object.entries(params).forEach(([k, v]) => {
       if (v !== undefined && v !== null && v !== '') url.searchParams.set(k, String(v));
     });
+    const p = fetch(url.toString(), { method: 'GET' })
+      .then((res) => res.json().catch(() => ({ status: 'err', message: `HTTP ${res.status}` })))
+      .then((json) => {
+        if (json.status !== 'ok') throw new Error(json.message || 'Gagal memproses permintaan.');
+        if (action !== 'exportCSV') writeCache(cacheKey, json.data);
+        return json.data;
+      })
+      .finally(() => { inFlight.delete(cacheKey); });
+
+    if (action !== 'exportCSV') inFlight.set(cacheKey, p);
+    return p;
   }
-  const init = { method };
-  if (method === 'POST') {
-    init.headers = { 'Content-Type': 'text/plain;charset=utf-8' };
-    init.body = JSON.stringify(body || {});
-  }
+
+  const init = {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body || {}),
+  };
   const res = await fetch(url.toString(), init);
   const json = await res.json().catch(() => ({ status: 'err', message: `HTTP ${res.status}` }));
   if (json.status !== 'ok') throw new Error(json.message || 'Gagal memproses permintaan.');
+  invalidateActions(INVALIDATE_MAP[action] || []);
   return json.data;
 }
 
 export const api = {
-  listJurnal: (params) => req('GET', 'listJurnal', { params }),
+  clearCache: clearApiCache,
+
+  listJurnal: (params, opts) => req('GET', 'listJurnal', { params, ...opts }),
   saveJurnal: (body) => req('POST', 'saveJurnal', { body }),
   deleteJurnal: (id) => req('POST', 'deleteJurnal', { body: { id } }),
 
-  listJadwal: () => req('GET', 'listJadwal'),
+  listJadwal: (opts) => req('GET', 'listJadwal', { ...opts }),
   saveJadwal: (body) => req('POST', 'saveJadwal', { body }),
+  saveJadwalBatch: (items) => req('POST', 'saveJadwalBatch', { body: { items } }),
   deleteJadwal: (hari, jam_ke) => req('POST', 'deleteJadwal', { body: { hari, jam_ke } }),
 
-  listSiswa: (params) => req('GET', 'listSiswa', { params }),
+  listSiswa: (params, opts) => req('GET', 'listSiswa', { params, ...opts }),
   importSiswa: (csvText) => req('POST', 'importSiswa', { body: { csvText } }),
 
-  listTemplate: () => req('GET', 'listTemplate'),
+  listTemplate: (opts) => req('GET', 'listTemplate', { ...opts }),
   saveTemplate: (body) => req('POST', 'saveTemplate', { body }),
   deleteTemplate: (nama) => req('POST', 'deleteTemplate', { body: { nama } }),
 
-  listRencana: (params) => req('GET', 'listRencana', { params }),
+  listRencana: (params, opts) => req('GET', 'listRencana', { params, ...opts }),
   saveRencana: (body) => req('POST', 'saveRencana', { body }),
   deleteRencana: (id_rencana) => req('POST', 'deleteRencana', { body: { id_rencana } }),
   importRencana: (csvText, semester) => req('POST', 'importRencana', { body: { csvText, semester } }),
   copyRencanaSemester: (body) => req('POST', 'copyRencanaSemester', { body }),
 
-  dashboardSummary: (params) => req('GET', 'dashboardSummary', { params }),
-  progressKelasMapel: (params) => req('GET', 'progressKelasMapel', { params }),
-  progressTP: (params) => req('GET', 'progressTP', { params }),
-  pertemuanBelum: (params) => req('GET', 'pertemuanBelum', { params }),
+  dashboardSummary: (params, opts) => req('GET', 'dashboardSummary', { params, ...opts }),
+  progressKelasMapel: (params, opts) => req('GET', 'progressKelasMapel', { params, ...opts }),
+  progressTP: (params, opts) => req('GET', 'progressTP', { params, ...opts }),
+  pertemuanBelum: (params, opts) => req('GET', 'pertemuanBelum', { params, ...opts }),
 
-  getPengaturan: () => req('GET', 'getPengaturan'),
+  getPengaturan: (opts) => req('GET', 'getPengaturan', { ...opts }),
   savePengaturan: (body) => req('POST', 'savePengaturan', { body }),
 
-  listKegiatanKustom: () => req('GET', 'listKegiatanKustom'),
+  listKegiatanKustom: (opts) => req('GET', 'listKegiatanKustom', { ...opts }),
   saveKegiatanKustom: (body) => req('POST', 'saveKegiatanKustom', { body }),
   deleteKegiatanKustom: (id) => req('POST', 'deleteKegiatanKustom', { body: { id } }),
   applyPresetKegiatan: (preset) => req('POST', 'applyPresetKegiatan', { body: { preset } }),
 
   uploadFoto: (body) => req('POST', 'uploadFoto', { body }),
-  exportCSV: (params) => req('GET', 'exportCSV', { params }),
+  exportCSV: (params) => req('GET', 'exportCSV', { params, skipCache: true }),
 };
 
 /** Validasi <= 10 MB & kompres via Canvas API ke JPEG <= 1280px quality 0.75 */

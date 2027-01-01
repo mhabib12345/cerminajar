@@ -1,0 +1,18 @@
+{
+  "name": "CerminAjar — Jurnal Mengajar SMP",
+  "short_name": "CerminAjar",
+  "description": "Aplikasi jurnal mengajar Kurikulum Merdeka untuk guru SMP",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f7f1ea",
+  "theme_color": "#3d2e22",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

@@ -131,6 +131,7 @@ function doPost(e) {
       case 'saveJurnal':           return ok_(saveJurnal_(body));
       case 'deleteJurnal':         return ok_(deleteJurnal_(body));
       case 'saveJadwal':           return ok_(saveJadwal_(body));
+      case 'saveJadwalBatch':      return ok_(saveJadwalBatch_(body));
       case 'deleteJadwal':         return ok_(deleteJadwal_(body));
       case 'saveRencana':          return ok_(saveRencana_(body));
       case 'deleteRencana':        return ok_(deleteRencana_(body));
@@ -272,6 +273,40 @@ function saveJadwal_(body) {
   if (existing) sheet.getRange(existing._row, 1, 1, headers.length).setValues([vals]);
   else sheet.appendRow(vals);
   return record;
+}
+
+function saveJadwalBatch_(body) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length) throw new Error('Daftar jadwal kosong.');
+  const sheet = getSheet_('Jadwal');
+  const headers = CONFIG.SHEETS.Jadwal;
+  const rows = rowsToObjects_(sheet);
+  const existingMap = {};
+  rows.forEach((r) => { existingMap[String(r.hari) + '::' + Number(r.jam_ke)] = r._row; });
+
+  const appends = [];
+  const saved = [];
+  items.forEach((it) => {
+    const hari = String(it.hari || '').trim();
+    const jamKe = Number(it.jam_ke);
+    const kelas = String(it.kelas || '').trim();
+    const mapel = String(it.mapel || '').trim();
+    const ruang = String(it.ruang || '').trim();
+    if (!hari || !jamKe || !kelas || !mapel) return;
+    const record = { hari, jam_ke: jamKe, kelas, mapel, ruang };
+    const vals = toRow_(headers, record);
+    const key = hari + '::' + jamKe;
+    if (existingMap[key]) {
+      sheet.getRange(existingMap[key], 1, 1, headers.length).setValues([vals]);
+    } else {
+      appends.push(vals);
+    }
+    saved.push(record);
+  });
+  if (appends.length) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, headers.length).setValues(appends);
+  }
+  return { count: saved.length, items: saved };
 }
 
 function deleteJadwal_(body) {
@@ -684,13 +719,19 @@ function getProp_(k, req) {
   if (req && !v) throw new Error('Script Property "' + k + '" belum diatur.');
   return v || '';
 }
+var _ssMemo_ = null;
+var _sheetMemo_ = {};
 function getSpreadsheet_() {
+  if (_ssMemo_) return _ssMemo_;
   const id = getProp_('SHEET_ID', false);
-  return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  _ssMemo_ = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  return _ssMemo_;
 }
 function getSheet_(name) {
+  if (_sheetMemo_[name]) return _sheetMemo_[name];
   const s = getSpreadsheet_().getSheetByName(name);
   if (!s) throw new Error('Sheet "' + name + '" tidak ditemukan. Jalankan setupSheets() dulu.');
+  _sheetMemo_[name] = s;
   return s;
 }
 function rowsToObjects_(sheet) {
