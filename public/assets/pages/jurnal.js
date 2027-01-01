@@ -223,10 +223,17 @@ export async function render(container, ctx) {
         )
         .sort((a, b) => Number(a.pertemuan_ke || 0) - Number(b.pertemuan_ke || 0));
 
+      const semNum = String(semJenis).toLowerCase().includes('genap') ? '2' : '1';
+      const tpItems = matched.filter((r) => String(r.tp || '').trim() !== '');
+      const displayList = tpItems.length ? tpItems : matched;
       const targetId = preserveId !== undefined ? preserveId : pickRen.value;
-      if (matched.length) {
-        pickRen.innerHTML = `<option value="">— Pilih dari ${matched.length} data Master (Kelas ${esc(jenjang)} • ${esc(semJenis)}) —</option>` +
-          matched.map((r) => `<option value="${esc(r.id_rencana)}" ${String(targetId) === String(r.id_rencana) ? 'selected' : ''}>${r.pertemuan_ke ? 'P-' + esc(r.pertemuan_ke) + ': ' : ''}${esc(r.materi)}</option>`).join('');
+      if (displayList.length) {
+        pickRen.innerHTML = `<option value="">— Pilih Master TP (${esc(jenjang)} • ${esc(semJenis)}) —</option>` +
+          displayList.map((r, i) => {
+            const code = `TP ${jenjang}.${semNum}${i + 1}`;
+            const label = r.tp ? `${code}: ${r.materi} — ${String(r.tp).slice(0, 48)}` : `${code}: ${r.materi}`;
+            return `<option value="${esc(r.id_rencana)}" ${String(targetId) === String(r.id_rencana) ? 'selected' : ''}>${esc(label)}</option>`;
+          }).join('');
       } else {
         pickRen.innerHTML = `<option value="">— Belum ada Master TP Kelas ${esc(jenjang)} ${esc(semJenis)} (${esc(selMapel.value)}) —</option>`;
       }

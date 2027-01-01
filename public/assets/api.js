@@ -25,7 +25,10 @@ const INVALIDATE_MAP = {
   saveTemplate: ['listTemplate'],
   deleteTemplate: ['listTemplate'],
   saveRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  saveRencanaBatch: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  reorderRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
   deleteRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
+  deleteRencanaBatch: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
   importRencana: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
   copyRencanaSemester: ['listRencana', 'dashboardSummary', 'progressTP', 'progressKelasMapel', 'pertemuanBelum'],
   savePengaturan: ['getPengaturan'],
@@ -156,7 +159,10 @@ export const api = {
 
   listRencana: (params, opts) => req('GET', 'listRencana', { params, ...opts }),
   saveRencana: (body) => req('POST', 'saveRencana', { body }),
+  saveRencanaBatch: (items) => req('POST', 'saveRencanaBatch', { body: { items } }),
+  reorderRencana: (order) => req('POST', 'reorderRencana', { body: { order } }),
   deleteRencana: (id_rencana) => req('POST', 'deleteRencana', { body: { id_rencana } }),
+  deleteRencanaBatch: (ids) => req('POST', 'deleteRencanaBatch', { body: { ids } }),
   importRencana: (csvText, semester) => req('POST', 'importRencana', { body: { csvText, semester } }),
   copyRencanaSemester: (body) => req('POST', 'copyRencanaSemester', { body }),
 

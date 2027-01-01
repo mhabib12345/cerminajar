@@ -134,7 +134,10 @@ function doPost(e) {
       case 'saveJadwalBatch':      return ok_(saveJadwalBatch_(body));
       case 'deleteJadwal':         return ok_(deleteJadwal_(body));
       case 'saveRencana':          return ok_(saveRencana_(body));
+      case 'saveRencanaBatch':     return ok_(saveRencanaBatch_(body));
+      case 'reorderRencana':       return ok_(reorderRencana_(body));
       case 'deleteRencana':        return ok_(deleteRencana_(body));
+      case 'deleteRencanaBatch':   return ok_(deleteRencanaBatch_(body));
       case 'copyRencanaSemester':  return ok_(copyRencanaSemester_(body));
       case 'saveTemplate':         return ok_(saveTemplate_(body));
       case 'deleteTemplate':       return ok_(deleteTemplate_(body));
@@ -438,6 +441,79 @@ function saveRencana_(body) {
   return rec;
 }
 
+function saveRencanaBatch_(body) {
+  const items = Array.isArray(body.items) ? body.items : [];
+  if (!items.length) throw new Error('Daftar rencana kosong.');
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const sheet = getSheet_('Rencana');
+    const headers = CONFIG.SHEETS.Rencana;
+    const rows = rowsToObjects_(sheet);
+    const byId = {};
+    let maxNum = 0;
+    rows.forEach((r) => {
+      byId[String(r.id_rencana)] = r;
+      const m = String(r.id_rencana || '').match(/(\d+)$/);
+      if (m) maxNum = Math.max(maxNum, Number(m[1]));
+    });
+    const appends = [];
+    const saved = [];
+    items.forEach((it) => {
+      const kelas = String(it.kelas || '').trim();
+      const mapel = String(it.mapel || '').trim();
+      const semester = String(it.semester || '').trim();
+      const materi = String(it.materi || '').trim();
+      if (!kelas || !mapel || !semester || !materi) return;
+      const status = CONFIG.VALID_STATUS_RENCANA.includes(String(it.status || 'belum').toLowerCase())
+        ? String(it.status || 'belum').toLowerCase()
+        : 'belum';
+      const existing = it.id_rencana ? byId[String(it.id_rencana)] : null;
+      const id = existing ? String(existing.id_rencana) : ('REN-' + String(++maxNum).padStart(4, '0'));
+      const rec = {
+        id_rencana: id,
+        kelas,
+        mapel,
+        semester,
+        pertemuan_ke: Number(it.pertemuan_ke) > 0 ? Number(it.pertemuan_ke) : 1,
+        materi,
+        tp: String(it.tp || '').trim(),
+        indikator: String(it.indikator || '').trim(),
+        status,
+      };
+      const vals = toRow_(headers, rec);
+      if (existing) sheet.getRange(existing._row, 1, 1, headers.length).setValues([vals]);
+      else appends.push(vals);
+      saved.push(rec);
+    });
+    if (appends.length) {
+      sheet.getRange(sheet.getLastRow() + 1, 1, appends.length, headers.length).setValues(appends);
+    }
+    return { count: saved.length, items: saved };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function reorderRencana_(body) {
+  const order = Array.isArray(body.order) ? body.order : [];
+  if (!order.length) return { count: 0 };
+  const sheet = getSheet_('Rencana');
+  const headers = CONFIG.SHEETS.Rencana;
+  const colIdx = headers.indexOf('pertemuan_ke') + 1;
+  const rows = rowsToObjects_(sheet);
+  const byId = {};
+  rows.forEach((r) => { byId[String(r.id_rencana)] = r._row; });
+  let count = 0;
+  order.forEach((it) => {
+    const rowNum = byId[String(it.id_rencana)];
+    if (!rowNum) return;
+    sheet.getRange(rowNum, colIdx).setValue(Number(it.pertemuan_ke) || count + 1);
+    count++;
+  });
+  return { count };
+}
+
 function deleteRencana_(body) {
   const id = String(body.id_rencana || '').trim();
   const sheet = getSheet_('Rencana');
@@ -445,6 +521,19 @@ function deleteRencana_(body) {
   if (!found) throw new Error('Rencana tidak ditemukan.');
   sheet.deleteRow(found._row);
   return { ok: true, id_rencana: id };
+}
+
+function deleteRencanaBatch_(body) {
+  const ids = Array.isArray(body.ids) ? body.ids.map((x) => String(x || '').trim()).filter(Boolean) : [];
+  if (!ids.length) return { deleted: 0 };
+  const idSet = {};
+  ids.forEach((id) => { idSet[id] = true; });
+  const sheet = getSheet_('Rencana');
+  const matches = rowsToObjects_(sheet)
+    .filter((r) => idSet[String(r.id_rencana)])
+    .sort((a, b) => b._row - a._row);
+  matches.forEach((r) => sheet.deleteRow(r._row));
+  return { deleted: matches.length };
 }
 
 function importRencana_(body) {
