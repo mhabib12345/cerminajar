@@ -15,8 +15,7 @@ export async function render(container, ctx) {
     peng = { ...state.pengaturan };
   }
 
-  let tab = 'jam';
-  let previewDay = 'Senin';
+  let tab = 'tampilan';
 
   function parseJsonSafe(raw, fallback) {
     try {
@@ -30,7 +29,6 @@ export async function render(container, ctx) {
   function draw() {
     container.innerHTML = `
       <div class="chip-row">
-        <button type="button" class="chip ${tab === 'jam' ? 'active' : ''}" data-tab="jam">Pengaturan Jam</button>
         <button type="button" class="chip ${tab === 'kegiatan' ? 'active' : ''}" data-tab="kegiatan">Kegiatan Kustom</button>
         <button type="button" class="chip ${tab === 'siswa' ? 'active' : ''}" data-tab="siswa">Data Siswa (${siswa.length})</button>
         <button type="button" class="chip ${tab === 'tampilan' ? 'active' : ''}" data-tab="tampilan">Profil, Tampilan &amp; PIN</button>
@@ -58,150 +56,7 @@ export async function render(container, ctx) {
 
     const body = container.querySelector('#peng-body');
 
-    if (tab === 'jam') {
-      let istirahatList = parseJsonSafe(peng.istirahat, []);
-      if (!Array.isArray(istirahatList)) istirahatList = [];
-      const ovObj = parseJsonSafe(peng.override_hari, {});
-
-      body.innerHTML = `
-        <form id="jam-form" class="card">
-          <h3>Pengaturan Jam Pelajaran (Default)</h3>
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.5rem">
-            <div><label>Jam Mulai</label><input type="time" name="jam_mulai" value="${esc(normalizeTime(peng.jam_mulai, '07:00'))}" /></div>
-            <div><label>Durasi 1 JP (mnt)</label><input type="number" name="durasi_jam" value="${esc(peng.durasi_jam || 40)}" min="20" max="90" /></div>
-            <div><label>Jumlah JP / Hari</label><input type="number" name="jumlah_jam" value="${esc(peng.jumlah_jam || 8)}" min="1" max="14" /></div>
-          </div>
-
-          <div style="display:flex;align-items:center;justify-content:space-between;margin:0.85rem 0 0.4rem">
-            <h3 style="margin:0;font-size:0.98rem">Daftar Istirahat</h3>
-            <button type="button" class="btn btn-sm btn-secondary" id="btn-add-ist">+ Tambah Istirahat</button>
-          </div>
-          <div id="ist-rows">
-            ${istirahatList.length ? istirahatList.map((it, i) => `
-              <div class="ist-row" style="display:grid;grid-template-columns:1fr 1fr 1.6fr auto;gap:0.4rem;align-items:end;margin-bottom:0.45rem">
-                <div><label style="font-size:0.75rem">Stlh Jam ke-</label><input type="number" class="ist-after" min="1" max="14" value="${esc(it.setelah_jam ?? 3)}" style="margin:0" /></div>
-                <div><label style="font-size:0.75rem">Durasi (mnt)</label><input type="number" class="ist-dur" min="5" max="120" value="${esc(it.durasi ?? 15)}" style="margin:0" /></div>
-                <div><label style="font-size:0.75rem">Nama</label><input type="text" class="ist-nama" value="${esc(it.nama || 'Istirahat')}" style="margin:0" /></div>
-                <button type="button" class="btn btn-sm btn-danger" data-del-ist="${i}" style="margin:0">✕</button>
-              </div>
-            `).join('') : '<p class="muted" style="font-size:0.82rem;margin:0 0 0.5rem">Belum ada istirahat. Klik <strong>+ Tambah Istirahat</strong> bila perlu.</p>'}
-          </div>
-
-          <h3 style="margin:0.95rem 0 0.35rem;font-size:0.98rem">Aturan Khusus per Hari (mis. Jumat / Sabtu)</h3>
-          <p class="muted" style="margin:0 0 0.5rem;font-size:0.78rem">Kosongkan kolom jika ingin memakai pengaturan default di atas.</p>
-          <div style="display:grid;gap:0.4rem;margin-bottom:0.85rem">
-            ${config.HARI_LIST.map((h) => {
-              const d = ovObj[h] || {};
-              const aktif = d.aktif !== false;
-              return `
-                <div class="ov-row" data-hari="${h}" style="display:grid;grid-template-columns:96px 1fr 1fr 1fr;gap:0.4rem;align-items:center;padding:0.45rem 0.55rem;border:1px solid var(--border);border-radius:8px;background:var(--surface-alt)">
-                  <label style="display:flex;align-items:center;gap:0.35rem;margin:0;font-weight:600;font-size:0.85rem">
-                    <input type="checkbox" class="ov-aktif" ${aktif ? 'checked' : ''} style="width:auto;margin:0" />${h}
-                  </label>
-                  <input type="time" class="ov-mulai" value="${esc(d.jam_mulai ? normalizeTime(d.jam_mulai, '') : '')}" placeholder="Mulai" style="margin:0" ${aktif ? '' : 'disabled'} />
-                  <input type="number" class="ov-dur" value="${esc(d.durasi_jam || '')}" placeholder="Mnt/JP" min="20" max="90" style="margin:0" ${aktif ? '' : 'disabled'} />
-                  <input type="number" class="ov-jml" value="${esc(d.jumlah_jam || '')}" placeholder="Jml JP" min="1" max="14" style="margin:0" ${aktif ? '' : 'disabled'} />
-                </div>
-              `;
-            }).join('')}
-          </div>
-
-          <button type="submit" class="btn btn-primary" id="btn-save-jam">Simpan Pengaturan Jam</button>
-        </form>
-
-        <div class="card">
-          <div class="card-header" style="flex-wrap:wrap;gap:0.4rem">
-            <h3 style="margin:0">Preview Timeline (${esc(previewDay)})</h3>
-            <div class="chip-row" style="margin:0">
-              ${config.HARI_LIST.map((h) => `<button type="button" class="chip ${previewDay === h ? 'active' : ''}" data-prev-day="${h}" style="padding:0.25rem 0.55rem;font-size:0.75rem">${h.slice(0, 3)}</button>`).join('')}
-            </div>
-          </div>
-          ${(() => {
-            const tl = ctx.buildDayTimeline(previewDay, peng, kegiatan);
-            if (!tl.length) return `<p class="muted">Hari ${esc(previewDay)} libur / tidak aktif.</p>`;
-            return tl.map((t) => `<div class="list-item"><strong>${t.type === 'pelajaran' ? 'Jam ' + t.jam_ke : esc(t.label)}</strong><span class="badge">${t.mulai}–${t.selesai}</span></div>`).join('');
-          })()}
-        </div>
-      `;
-
-      body.querySelectorAll('[data-prev-day]').forEach((b) => {
-        b.onclick = () => { previewDay = b.dataset.prevDay; draw(); };
-      });
-      body.querySelector('#btn-add-ist').onclick = () => {
-        const nextList = collectIstirahat();
-        const lastAfter = nextList.length ? Number(nextList[nextList.length - 1].setelah_jam || 0) : 0;
-        nextList.push({ setelah_jam: Math.min(12, lastAfter + 3), durasi: 15, nama: `Istirahat ${nextList.length + 1}` });
-        peng = { ...peng, istirahat: JSON.stringify(nextList) };
-        draw();
-      };
-      body.querySelectorAll('[data-del-ist]').forEach((b) => {
-        b.onclick = () => {
-          const idx = Number(b.dataset.delIst);
-          const nextList = collectIstirahat().filter((_, i) => i !== idx);
-          peng = { ...peng, istirahat: JSON.stringify(nextList) };
-          draw();
-        };
-      });
-      body.querySelectorAll('.ov-aktif').forEach((chk) => {
-        chk.onchange = () => {
-          const row = chk.closest('.ov-row');
-          row.querySelectorAll('input:not(.ov-aktif)').forEach((el) => { el.disabled = !chk.checked; });
-        };
-      });
-
-      function collectIstirahat() {
-        return Array.from(body.querySelectorAll('.ist-row')).map((row) => ({
-          setelah_jam: Math.max(1, Number(row.querySelector('.ist-after').value || 1)),
-          durasi: Math.max(5, Number(row.querySelector('.ist-dur').value || 15)),
-          nama: String(row.querySelector('.ist-nama').value || 'Istirahat').trim(),
-        }));
-      }
-
-      body.querySelector('#jam-form').onsubmit = async (e) => {
-        e.preventDefault();
-        const btn = body.querySelector('#btn-save-jam');
-        btn.disabled = true;
-        btn.textContent = 'Menyimpan...';
-
-        const override = {};
-        body.querySelectorAll('.ov-row').forEach((row) => {
-          const h = row.dataset.hari;
-          const aktif = row.querySelector('.ov-aktif').checked;
-          if (!aktif) {
-            override[h] = { aktif: false };
-            return;
-          }
-          const jm = row.querySelector('.ov-mulai').value;
-          const dur = row.querySelector('.ov-dur').value;
-          const jml = row.querySelector('.ov-jml').value;
-          if (jm || dur || jml) {
-            override[h] = {};
-            if (jm) override[h].jam_mulai = normalizeTime(jm, '07:00');
-            if (dur) override[h].durasi_jam = Number(dur);
-            if (jml) override[h].jumlah_jam = Number(jml);
-          }
-        });
-
-        const data = {
-          jam_mulai: normalizeTime(e.target.jam_mulai.value, '07:00'),
-          durasi_jam: String(e.target.durasi_jam.value || 40),
-          jumlah_jam: String(e.target.jumlah_jam.value || 8),
-          istirahat: JSON.stringify(collectIstirahat()),
-          override_hari: JSON.stringify(override),
-        };
-        state.pengaturan = saveLocalPengaturan(data, { dirty: true });
-        peng = { ...state.pengaturan };
-        try {
-          const saved = await api.savePengaturan(data);
-          peng = { ...state.pengaturan, ...saved };
-          state.pengaturan = saveLocalPengaturan(peng, { dirty: false });
-          toast('Pengaturan jam disimpan ke Google Sheets!', 'ok');
-        } catch (err) {
-          toast('Tersimpan lokal, tapi gagal ke GAS: ' + err.message, 'err');
-        }
-        draw();
-      };
-    } else if (tab === 'kegiatan') {
+    if (tab === 'kegiatan') {
       body.innerHTML = `
         <div class="card">
           <h3>Preset Kegiatan Sekolah</h3>

@@ -266,6 +266,13 @@ export async function render(container, ctx) {
         </div>
       </div>
 
+      <div style="border-top:1px solid var(--border);margin-top:0.65rem;padding-top:0.55rem">
+        <label style="display:flex;align-items:center;gap:0.4rem;cursor:pointer;font-size:0.78rem;margin:0">
+          <input type="checkbox" id="jd-sab-on" ${cfg.sabtuOn ? 'checked' : ''} style="margin:0" />
+          Aktifkan hari Sabtu
+        </label>
+      </div>
+
       <div class="dialog-actions">
         <button type="button" class="btn btn-sm btn-secondary" id="jd-cancel-jam">Batal</button>
         <button type="button" class="btn btn-sm btn-primary" id="jd-save-jam">Terapkan</button>
@@ -315,6 +322,8 @@ export async function render(container, ctx) {
       btn.disabled = true;
       btn.textContent = 'Menyimpan...';
       const nextOv = { ...(cfg.rawOverride || {}) };
+      const sabOn = div.querySelector('#jd-sab-on').checked;
+      nextOv.Sabtu = sabOn ? { aktif: true } : { aktif: false };
       const jumOn = div.querySelector('#jd-jum-on').checked;
       nextOv.Jumat = jumOn ? {
         aktif: true,

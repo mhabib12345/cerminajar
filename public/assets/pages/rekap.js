@@ -1,10 +1,93 @@
 import { downloadCsvBlob } from '../api.js';
 
-export async function render(container, ctx) {
-  const { api, state, config, esc, toast, getKelasOptions, getMapelOptions } = ctx;
-  const f = { kelas: '', mapel: '', from: '', to: '' };
+const DAY_NAMES = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const DAY_SHORT = ['Min', 'Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab'];
+const MONTH_NAMES = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 
-  async function draw() {
+function parseAbsen(raw) {
+  if (!raw) return [];
+  if (Array.isArray(raw)) return raw;
+  try {
+    const parsed = JSON.parse(String(raw));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function norm(v) {
+  return String(v || '').trim().toLowerCase();
+}
+
+function pad2(n) {
+  return String(n).padStart(2, '0');
+}
+
+function toIso(d) {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+export async function render(container, ctx) {
+  const { api, state, esc, toast, openDialog, closeDialog, getKelasOptions, getMapelOptions } = ctx;
+
+  let activeTab = 'ringkasan'; // 'ringkasan' | 'kehadiran'
+  const f = { kelas: '', mapel: '', from: '', to: '' };
+  const absState = {
+    kelas: '',
+    bulan: `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}`, // 'YYYY-MM' atau 'all'
+    filter: 'all', // 'all' | 'absent' | 'alpha'
+    q: '',
+    showCodes: true,
+    viewMode: window.innerWidth < 640 ? 'cards' : 'table',
+  };
+
+  let cacheJurnal = null;
+  let cacheJadwal = null;
+  let cacheSiswa = null;
+
+  async function ensureAbsenData(force = false) {
+    if (!force && cacheJurnal && cacheJadwal && cacheSiswa) return;
+    const [jurnal, jadwal, siswa] = await Promise.all([
+      api.listJurnal({ semester: state.semester }).catch(() => []),
+      api.listJadwal().catch(() => []),
+      api.listSiswa({}).catch(() => []),
+    ]);
+    cacheJurnal = Array.isArray(jurnal) ? jurnal : [];
+    cacheJadwal = Array.isArray(jadwal) ? jadwal : [];
+    cacheSiswa = Array.isArray(siswa) ? siswa : [];
+
+    if (!absState.kelas) {
+      const jadwalClasses = Array.from(new Set(cacheJadwal.map((j) => String(j.kelas || '').trim()).filter(Boolean)));
+      const allClasses = getKelasOptions();
+      absState.kelas = jadwalClasses[0] || allClasses[0] || '';
+    }
+  }
+
+  function renderTabsHeader(extraHtml = '') {
+    return `
+      <div class="rk-tab-row no-print">
+        <div class="chip-row" style="margin-bottom:0">
+          <button type="button" class="chip ${activeTab === 'ringkasan' ? 'active' : ''}" data-rktab="ringkasan">Ringkasan &amp; TP</button>
+          <button type="button" class="chip ${activeTab === 'kehadiran' ? 'active' : ''}" data-rktab="kehadiran">Kehadiran Siswa</button>
+        </div>
+        ${extraHtml}
+      </div>
+    `;
+  }
+
+  function bindTabs() {
+    container.querySelectorAll('[data-rktab]').forEach((btn) => {
+      btn.onclick = () => {
+        const next = btn.dataset.rktab;
+        if (next === activeTab) return;
+        if (next === 'kehadiran' && f.kelas) absState.kelas = f.kelas;
+        activeTab = next;
+        draw();
+      };
+    });
+  }
+
+  async function drawRingkasan() {
     const [jurnal, tpRes, progKM] = await Promise.all([
       api.listJurnal({ semester: state.semester, ...f }).catch(() => []),
       api.progressTP({ semester: state.semester, kelas: f.kelas, mapel: f.mapel }).catch(() => ({ total: 0, ya: 0, sebagian: 0, belum: 0, persen_tercapai: 0, detail: [] })),
@@ -23,6 +106,7 @@ export async function render(container, ctx) {
     });
 
     container.innerHTML = `
+      ${renderTabsHeader()}
       <div class="card no-print">
         <div class="card-header">
           <h3>Filter Rekap &amp; Ekspor</h3>
@@ -34,7 +118,7 @@ export async function render(container, ctx) {
         </div>
         <div class="grid-2">
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
-            <select id="rk-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${f.kelas === k ? 'selected' : ''}>${k}</option>`).join('')}</select>
+            <select id="rk-kelas" style="margin-bottom:0"><option value="">Semua Kelas</option>${getKelasOptions().map((k) => `<option ${f.kelas === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
             <select id="rk-mapel" style="margin-bottom:0"><option value="">Semua Mapel</option>${getMapelOptions().map((m) => `<option ${f.mapel === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}</select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.4rem">
@@ -67,6 +151,7 @@ export async function render(container, ctx) {
       </div>
     `;
 
+    bindTabs();
     container.querySelector('#rk-kelas').onchange = (e) => { f.kelas = e.target.value; draw(); };
     container.querySelector('#rk-mapel').onchange = (e) => { f.mapel = e.target.value; draw(); };
     container.querySelector('#rk-from').onchange = (e) => { f.from = e.target.value; draw(); };
@@ -88,17 +173,440 @@ export async function render(container, ctx) {
     container.querySelector('#exp-pdf').onclick = () => window.print();
 
     if (window.Chart) {
+      const sortedWeeks = Object.keys(perWeek).sort();
       new window.Chart(container.querySelector('#chart-week'), {
         type: 'bar',
-        data: { labels: Object.keys(perWeek).sort(), datasets: [{ label: 'Jurnal', data: Object.keys(perWeek).sort().map((k) => perWeek[k]), backgroundColor: state.pengaturan.warna_dasar || '#1e3a5f' }] },
+        data: { labels: sortedWeeks, datasets: [{ label: 'Jurnal', data: sortedWeeks.map((k) => perWeek[k]), backgroundColor: state.pengaturan.warna_dasar || '#3d2e22' }] },
         options: { responsive: true, plugins: { legend: { display: false } } },
       });
       new window.Chart(container.querySelector('#chart-mapel'), {
         type: 'doughnut',
-        data: { labels: Object.keys(perMapel), datasets: [{ data: Object.values(perMapel), backgroundColor: ['#1e3a5f', '#2e7d5b', '#e5a93c', '#5b8fd1', '#c0392b', '#6b46c1'] }] },
+        data: { labels: Object.keys(perMapel), datasets: [{ data: Object.values(perMapel), backgroundColor: ['#3d2e22', '#2f9e58', '#d9822b', '#2b6cb0', '#c0392b', '#6b46c1'] }] },
         options: { responsive: true },
       });
     }
+  }
+
+  function getScheduleDaysForKelas(kelas) {
+    const target = norm(kelas);
+    const daySet = new Set();
+    cacheJadwal.forEach((j) => {
+      if (norm(j.kelas) !== target) return;
+      const idx = DAY_NAMES.findIndex((dn) => norm(dn) === norm(j.hari));
+      if (idx >= 0) daySet.add(idx);
+    });
+    return Array.from(daySet).sort((a, b) => a - b);
+  }
+
+  function getMonthChoices(jurnalForKelas) {
+    const set = new Set();
+    const now = new Date();
+    set.add(`${now.getFullYear()}-${pad2(now.getMonth() + 1)}`);
+    jurnalForKelas.forEach((j) => {
+      const ym = String(j.tanggal || '').slice(0, 7);
+      if (/^\d{4}-\d{2}$/.test(ym)) set.add(ym);
+    });
+    return Array.from(set).sort();
+  }
+
+  function formatMonthLabel(ym) {
+    const [y, m] = ym.split('-').map(Number);
+    return `${MONTH_NAMES[(m || 1) - 1]} ${y}`;
+  }
+
+  function buildTimelineData() {
+    const kelas = absState.kelas;
+    const targetKelas = norm(kelas);
+    const scheduleDays = getScheduleDaysForKelas(kelas);
+
+    const students = cacheSiswa
+      .filter((s) => norm(s.Kelas || s.kelas) === targetKelas)
+      .map((s) => ({
+        nis: String(s.NIS || s.nis || '').trim(),
+        nama: String(s.Nama || s.nama || '').trim(),
+      }))
+      .sort((a, b) => a.nama.localeCompare(b.nama));
+
+    const jurnalKelas = cacheJurnal.filter((j) => norm(j.kelas) === targetKelas);
+    const monthChoices = getMonthChoices(jurnalKelas);
+    if (absState.bulan !== 'all' && !monthChoices.includes(absState.bulan)) {
+      absState.bulan = monthChoices[monthChoices.length - 1] || 'all';
+    }
+
+    // Index jurnal per tanggal
+    const jurnalByDate = {};
+    jurnalKelas.forEach((j) => {
+      const tgl = String(j.tanggal || '').slice(0, 10);
+      if (!tgl) return;
+      if (!jurnalByDate[tgl]) jurnalByDate[tgl] = [];
+      jurnalByDate[tgl].push(j);
+    });
+
+    // Generate tanggal sesuai jadwal + tanggal jurnal tambahan (pengganti)
+    const dateMap = new Map();
+    const addDateObj = (iso, fromSchedule) => {
+      const [y, m, d] = iso.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const dow = dt.getDay();
+      const entries = jurnalByDate[iso] || [];
+      dateMap.set(iso, {
+        iso,
+        dayShort: DAY_SHORT[dow],
+        dayFull: DAY_NAMES[dow],
+        dateLabel: `${pad2(d)}/${pad2(m)}`,
+        fullLabel: `${DAY_NAMES[dow]}, ${d} ${MONTH_NAMES[m - 1]} ${y}`,
+        entries,
+        filled: entries.length > 0,
+        isExtra: !fromSchedule && entries.length > 0,
+      });
+    };
+
+    const monthsToGen = absState.bulan === 'all' ? monthChoices : [absState.bulan];
+    monthsToGen.forEach((ym) => {
+      const [y, m] = ym.split('-').map(Number);
+      const lastDay = new Date(y, m, 0).getDate();
+      for (let day = 1; day <= lastDay; day++) {
+        const dt = new Date(y, m - 1, day);
+        const iso = toIso(dt);
+        if (scheduleDays.includes(dt.getDay())) {
+          addDateObj(iso, true);
+        }
+      }
+    });
+
+    // Sisipkan jurnal kelas ini pada bulan terpilih yang di luar jadwal rutin
+    Object.keys(jurnalByDate).forEach((iso) => {
+      const ym = iso.slice(0, 7);
+      if (absState.bulan !== 'all' && ym !== absState.bulan) return;
+      if (!dateMap.has(iso)) addDateObj(iso, false);
+    });
+
+    const dates = Array.from(dateMap.values()).sort((a, b) => a.iso.localeCompare(b.iso));
+    const filledDates = dates.filter((d) => d.filled);
+
+    // Hitung status per siswa per tanggal
+    const rows = students.map((stu, idx) => {
+      let h = 0, s = 0, i = 0, a = 0;
+      const cells = dates.map((dt) => {
+        if (!dt.filled) return { dt, rec: null };
+        const entry = dt.entries[0];
+        const absList = parseAbsen(entry.daftar_absen);
+        const found = absList.find((x) => {
+          if (stu.nis && x.nis && String(x.nis) === stu.nis) return true;
+          return norm(x.nama) && norm(x.nama) === norm(stu.nama);
+        });
+        const rec = found && ['S', 'I', 'A'].includes(found.status)
+          ? { st: found.status, ket: found.ket || '', entry }
+          : { st: 'H', ket: '', entry };
+
+        if (rec.st === 'H') h++;
+        else if (rec.st === 'S') s++;
+        else if (rec.st === 'I') i++;
+        else if (rec.st === 'A') a++;
+        return { dt, rec };
+      });
+      const total = h + s + i + a;
+      const pct = total ? Math.round((h / total) * 100) : 100;
+      return { idx, stu, h, s, i, a, total, pct, cells, hasAbsent: (s + i + a) > 0, hasAlpha: a > 0 };
+    });
+
+    const q = norm(absState.q);
+    const filteredRows = rows.filter((r) => {
+      if (q && !norm(r.stu.nama).includes(q) && !norm(r.stu.nis).includes(q)) return false;
+      if (absState.filter === 'absent' && !r.hasAbsent) return false;
+      if (absState.filter === 'alpha' && !r.hasAlpha) return false;
+      return true;
+    });
+
+    const totalH = rows.reduce((acc, r) => acc + r.h, 0);
+    const totalS = rows.reduce((acc, r) => acc + r.s, 0);
+    const totalI = rows.reduce((acc, r) => acc + r.i, 0);
+    const totalA = rows.reduce((acc, r) => acc + r.a, 0);
+    const totalAll = totalH + totalS + totalI + totalA;
+    const avgPct = totalAll ? ((totalH / totalAll) * 100).toFixed(1) : '100.0';
+    const stuAbsentCount = rows.filter((r) => r.hasAbsent).length;
+
+    return { kelas, scheduleDays, monthChoices, students, dates, filledDates, rows, filteredRows, totalS, totalI, totalA, avgPct, stuAbsentCount };
+  }
+
+  function openDotEditor(data, stu, dt, rec) {
+    const entry = rec.entry;
+    let pickedSt = rec.st;
+    const wrap = document.createElement('div');
+    wrap.innerHTML = `
+      <div class="rk-dlg-meta">
+        <div style="font-weight:800">${esc(dt.fullLabel)}${dt.isExtra ? ' • Di luar jadwal rutin' : ''}</div>
+        <div class="muted" style="margin-top:2px">${esc(entry.materi || 'Tanpa judul materi')}</div>
+      </div>
+      <div style="font-size:0.72rem;font-weight:800;color:var(--muted);text-transform:uppercase">Status Kehadiran</div>
+      <div class="rk-dlg-grid" id="rk-st-grp">
+        <button type="button" class="rk-st-btn ${pickedSt === 'H' ? 'active' : ''}" data-st="H">H<small>Hadir</small></button>
+        <button type="button" class="rk-st-btn ${pickedSt === 'S' ? 'active' : ''}" data-st="S">S<small>Sakit</small></button>
+        <button type="button" class="rk-st-btn ${pickedSt === 'I' ? 'active' : ''}" data-st="I">I<small>Izin</small></button>
+        <button type="button" class="rk-st-btn ${pickedSt === 'A' ? 'active' : ''}" data-st="A">A<small>Alpha</small></button>
+      </div>
+      <label for="rk-dlg-ket">Catatan (opsional)</label>
+      <input type="text" id="rk-dlg-ket" value="${esc(rec.ket || '')}" placeholder="Mis. surat dokter, izin lomba" />
+      <div style="display:flex;justify-content:flex-end;gap:0.45rem;margin-top:0.4rem">
+        <button type="button" class="btn btn-sm btn-secondary" id="rk-dlg-cancel">Batal</button>
+        <button type="button" class="btn btn-sm btn-primary" id="rk-dlg-save">Simpan</button>
+      </div>
+    `;
+
+    wrap.querySelectorAll('#rk-st-grp .rk-st-btn').forEach((b) => {
+      b.onclick = () => {
+        pickedSt = b.dataset.st;
+        wrap.querySelectorAll('#rk-st-grp .rk-st-btn').forEach((x) => x.classList.toggle('active', x.dataset.st === pickedSt));
+      };
+    });
+    wrap.querySelector('#rk-dlg-cancel').onclick = () => closeDialog();
+    wrap.querySelector('#rk-dlg-save').onclick = async () => {
+      const saveBtn = wrap.querySelector('#rk-dlg-save');
+      saveBtn.disabled = true;
+      saveBtn.textContent = 'Menyimpan...';
+      try {
+        const ket = wrap.querySelector('#rk-dlg-ket').value.trim();
+        const prevList = parseAbsen(entry.daftar_absen).filter((x) => {
+          if (stu.nis && x.nis && String(x.nis) === stu.nis) return false;
+          return norm(x.nama) !== norm(stu.nama);
+        });
+        if (pickedSt !== 'H') {
+          prevList.push({ nis: stu.nis, nama: stu.nama, status: pickedSt, ket });
+        }
+        const sCount = prevList.filter((x) => x.status === 'S').length;
+        const iCount = prevList.filter((x) => x.status === 'I').length;
+        const aCount = prevList.filter((x) => x.status === 'A').length;
+        const totalSiswa = Math.max(data.students.length, sCount + iCount + aCount);
+        const hCount = Math.max(0, totalSiswa - sCount - iCount - aCount);
+
+        const payload = {
+          ...entry,
+          hadir: hCount,
+          sakit: sCount,
+          izin: iCount,
+          alpha: aCount,
+          daftar_absen: JSON.stringify(prevList),
+        };
+        await api.saveJurnal(payload);
+
+        // Update local cache directly (instant UX)
+        const targetIdx = cacheJurnal.findIndex((x) => x.id === entry.id);
+        if (targetIdx >= 0) cacheJurnal[targetIdx] = { ...cacheJurnal[targetIdx], ...payload };
+
+        closeDialog();
+        toast(`Status ${stu.nama} diperbarui`, 'ok');
+        drawKehadiran();
+      } catch (err) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = 'Simpan';
+        toast('Gagal menyimpan: ' + err.message, 'err');
+      }
+    };
+
+    openDialog(stu.nama, wrap);
+  }
+
+  async function drawKehadiran() {
+    await ensureAbsenData();
+    const classOptions = Array.from(new Set([...cacheJadwal.map((j) => String(j.kelas || '').trim()).filter(Boolean), ...getKelasOptions()]));
+    if (!absState.kelas && classOptions.length) absState.kelas = classOptions[0];
+
+    const data = buildTimelineData();
+    const schedLabel = data.scheduleDays.length
+      ? `Jadwal ${data.kelas}: ${data.scheduleDays.map((i) => DAY_NAMES[i]).join(' & ')}`
+      : `Belum ada jadwal ${data.kelas}`;
+
+    const legendHtml = `
+      <div class="rk-legend">
+        <span class="rk-legend-item"><span class="rk-dot hadir"></span> Hadir</span>
+        <span class="rk-legend-item"><span class="rk-dot absen"></span> S/I/A</span>
+        <span class="rk-legend-item"><span class="rk-dot pending"></span> Belum diisi</span>
+      </div>
+    `;
+
+    let bodyHtml = '';
+    if (!data.students.length) {
+      bodyHtml = `<div class="empty-state">Belum ada data siswa untuk kelas <strong>${esc(data.kelas)}</strong>. Impor di menu <strong>Pengaturan → Data Siswa</strong>.</div>`;
+    } else if (!data.filteredRows.length) {
+      bodyHtml = `<div class="empty-state">Tidak ada siswa yang sesuai filter.</div>`;
+    } else if (absState.viewMode === 'table') {
+      bodyHtml = `
+        <div class="rk-matrix-wrap">
+          <table class="rk-table">
+            <thead>
+              <tr>
+                <th class="rk-sticky">Nama Siswa</th>
+                ${data.dates.map((dt) => `
+                  <th class="${dt.filled ? '' : 'rk-th-off'}" title="${esc(dt.fullLabel)}${dt.isExtra ? ' (Tambahan)' : ''}">
+                    <div class="rk-th-day">${dt.dayShort}${dt.isExtra ? '*' : ''}</div>
+                    <div class="rk-th-date">${dt.dateLabel}</div>
+                  </th>
+                `).join('')}
+                <th class="rk-sum rk-sum-first">H</th>
+                <th class="rk-sum">S</th>
+                <th class="rk-sum">I</th>
+                <th class="rk-sum">A</th>
+                <th class="rk-sum">%</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${data.filteredRows.map((r) => {
+                const pctCls = r.pct >= 90 ? 'rk-pct-good' : (r.pct >= 75 ? 'rk-pct-warn' : 'rk-pct-bad');
+                return `
+                  <tr>
+                    <td class="rk-sticky">
+                      <div class="rk-stu-cell">
+                        <span class="rk-stu-num">${r.idx + 1}</span>
+                        <span class="rk-stu-name" title="${esc(r.stu.nama)}">${esc(r.stu.nama)}</span>
+                        ${r.hasAlpha ? `<span class="rk-stu-flag">${r.a}A</span>` : ''}
+                      </div>
+                    </td>
+                    ${r.cells.map(({ dt, rec }) => {
+                      if (!rec) return `<td><span class="rk-dot-btn" style="cursor:default" title="${esc(dt.fullLabel)} — Belum diisi"><span class="rk-dot pending"></span></span></td>`;
+                      const isH = rec.st === 'H';
+                      const lbl = isH ? 'Hadir' : (rec.st === 'S' ? 'Sakit' : rec.st === 'I' ? 'Izin' : 'Alpha');
+                      return `<td><button type="button" class="rk-dot-btn" data-stu="${r.idx}" data-iso="${dt.iso}" title="${esc(dt.fullLabel)} — ${lbl}${rec.ket ? ' • ' + esc(rec.ket) : ''}"><span class="rk-dot ${isH ? 'hadir' : 'absen'}${!isH && absState.showCodes ? ' show-code' : ''}">${!isH && absState.showCodes ? rec.st : ''}</span></button></td>`;
+                    }).join('')}
+                    <td class="rk-sum rk-sum-first">${r.h}</td>
+                    <td class="rk-sum">${r.s || '·'}</td>
+                    <td class="rk-sum">${r.i || '·'}</td>
+                    <td class="rk-sum" style="${r.a ? 'color:var(--danger)' : ''}">${r.a || '·'}</td>
+                    <td class="rk-sum ${pctCls}">${r.pct}%</td>
+                  </tr>
+                `;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+      `;
+    } else {
+      bodyHtml = `
+        <div class="rk-cards">
+          ${data.filteredRows.map((r) => {
+            const pctCls = r.pct >= 90 ? 'rk-pct-good' : (r.pct >= 75 ? 'rk-pct-warn' : 'rk-pct-bad');
+            return `
+              <div class="rk-card-item">
+                <div style="min-width:170px">
+                  <div style="font-weight:700;font-size:0.86rem">${r.idx + 1}. ${esc(r.stu.nama)}</div>
+                  <div class="rk-mini-stats">
+                    <span style="color:#227842">H ${r.h}</span>
+                    <span>S ${r.s}</span>
+                    <span>I ${r.i}</span>
+                    <span style="color:${r.a ? 'var(--danger)' : 'var(--muted)'}">A ${r.a}</span>
+                    <span class="${pctCls}">${r.pct}%</span>
+                  </div>
+                </div>
+                <div class="rk-card-dots">
+                  ${r.cells.map(({ dt, rec }) => {
+                    if (!rec) return `<span class="rk-dot-btn" style="cursor:default" title="${esc(dt.fullLabel)} — Belum diisi"><span class="rk-dot pending"></span></span>`;
+                    const isH = rec.st === 'H';
+                    const lbl = isH ? 'Hadir' : (rec.st === 'S' ? 'Sakit' : rec.st === 'I' ? 'Izin' : 'Alpha');
+                    return `<button type="button" class="rk-dot-btn" data-stu="${r.idx}" data-iso="${dt.iso}" title="${esc(dt.fullLabel)} — ${lbl}${rec.ket ? ' • ' + esc(rec.ket) : ''}"><span class="rk-dot ${isH ? 'hadir' : 'absen'}${!isH && absState.showCodes ? ' show-code' : ''}">${!isH && absState.showCodes ? rec.st : ''}</span></button>`;
+                  }).join('')}
+                </div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      `;
+    }
+
+    container.innerHTML = `
+      ${renderTabsHeader(`<span class="rk-sched-pill">📅 ${esc(schedLabel)}</span>`)}
+
+      <div class="card no-print">
+        <div class="rk-filters">
+          <div>
+            <label for="abs-kelas">Kelas</label>
+            <select id="abs-kelas">${classOptions.map((k) => `<option ${absState.kelas === k ? 'selected' : ''}>${esc(k)}</option>`).join('')}</select>
+          </div>
+          <div>
+            <label for="abs-bulan">Periode</label>
+            <select id="abs-bulan">
+              ${data.monthChoices.map((ym) => `<option value="${ym}" ${absState.bulan === ym ? 'selected' : ''}>${formatMonthLabel(ym)}</option>`).join('')}
+              <option value="all" ${absState.bulan === 'all' ? 'selected' : ''}>Semua Semester</option>
+            </select>
+          </div>
+          <div>
+            <label for="abs-q">Cari Siswa</label>
+            <input type="search" id="abs-q" value="${esc(absState.q)}" placeholder="Nama / NIS..." />
+          </div>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
+            <button type="button" class="btn btn-sm btn-secondary" id="abs-exp-csv">Export CSV (;)</button>
+          </div>
+        </div>
+        <div class="rk-pill-bar">
+          <div class="chip-row" style="margin-bottom:0">
+            <button type="button" class="chip ${absState.filter === 'all' ? 'active' : ''}" data-absf="all">Semua</button>
+            <button type="button" class="chip ${absState.filter === 'absent' ? 'active' : ''}" data-absf="absent">Ada S/I/A</button>
+            <button type="button" class="chip ${absState.filter === 'alpha' ? 'active' : ''}" data-absf="alpha">Ada Alpha</button>
+          </div>
+          <div style="display:flex;align-items:center;gap:0.6rem;flex-wrap:wrap">
+            <label class="rk-toggle-lbl"><input type="checkbox" id="abs-codes" ${absState.showCodes ? 'checked' : ''} /> Huruf S/I/A</label>
+            <div class="chip-row" style="margin-bottom:0">
+              <button type="button" class="chip ${absState.viewMode === 'table' ? 'active' : ''}" data-absvm="table">Tabel</button>
+              <button type="button" class="chip ${absState.viewMode === 'cards' ? 'active' : ''}" data-absvm="cards">Ringkas</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="kpi-grid">
+        <div class="kpi"><div class="kpi-val">${data.avgPct}%</div><div class="kpi-lbl">Rata-rata Hadir</div></div>
+        <div class="kpi"><div class="kpi-val">${data.filledDates.length} / ${data.dates.length}</div><div class="kpi-lbl">Pertemuan</div></div>
+        <div class="kpi"><div class="kpi-val">${data.stuAbsentCount}</div><div class="kpi-lbl">Siswa Pernah Absen</div></div>
+        <div class="kpi"><div class="kpi-val">${data.totalS} / ${data.totalI} / ${data.totalA}</div><div class="kpi-lbl">Total S / I / A</div></div>
+      </div>
+
+      <div class="card">
+        <div class="card-header" style="margin-bottom:0.65rem">
+          <h3>Rekap Kehadiran — ${esc(data.kelas)}</h3>
+          ${legendHtml}
+        </div>
+        ${bodyHtml}
+      </div>
+    `;
+
+    bindTabs();
+    container.querySelector('#abs-kelas').onchange = (e) => { absState.kelas = e.target.value; drawKehadiran(); };
+    container.querySelector('#abs-bulan').onchange = (e) => { absState.bulan = e.target.value; drawKehadiran(); };
+    container.querySelector('#abs-q').oninput = (e) => {
+      absState.q = e.target.value;
+      const pos = e.target.selectionStart;
+      drawKehadiran().then(() => {
+        const el = container.querySelector('#abs-q');
+        if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+      });
+    };
+    container.querySelector('#abs-codes').onchange = (e) => { absState.showCodes = e.target.checked; drawKehadiran(); };
+    container.querySelectorAll('[data-absf]').forEach((b) => {
+      b.onclick = () => { absState.filter = b.dataset.absf; drawKehadiran(); };
+    });
+    container.querySelectorAll('[data-absvm]').forEach((b) => {
+      b.onclick = () => { absState.viewMode = b.dataset.absvm; drawKehadiran(); };
+    });
+    container.querySelectorAll('.rk-dot-btn[data-iso]').forEach((b) => {
+      b.onclick = () => {
+        const row = data.rows.find((r) => r.idx === Number(b.dataset.stu));
+        const cell = row && row.cells.find((c) => c.dt.iso === b.dataset.iso);
+        if (row && cell && cell.rec) openDotEditor(data, row.stu, cell.dt, cell.rec);
+      };
+    });
+    container.querySelector('#abs-exp-csv').onclick = () => {
+      const header = ['No', 'NIS', 'Nama Siswa', ...data.dates.map((d) => `${d.dayShort} ${d.dateLabel}`), 'H', 'S', 'I', 'A', 'Persentase'];
+      const lines = [header.join(';')];
+      data.filteredRows.forEach((r) => {
+        const vals = r.cells.map(({ rec }) => (rec ? rec.st : ''));
+        lines.push([r.idx + 1, `"${r.stu.nis}"`, `"${r.stu.nama}"`, ...vals, r.h, r.s, r.i, r.a, `${r.pct}%`].join(';'));
+      });
+      downloadCsvBlob(`rekap-kehadiran-${data.kelas}-${absState.bulan}.csv`, lines.join('\r\n'));
+      toast(`CSV Kehadiran ${data.kelas} diunduh (;)`, 'ok');
+    };
+  }
+
+  async function draw() {
+    if (activeTab === 'kehadiran') return drawKehadiran();
+    return drawRingkasan();
   }
 
   await draw();

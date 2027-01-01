@@ -30,7 +30,7 @@ export async function render(container, ctx) {
     const seen = new Set();
     const out = [];
     jadwalList
-      .filter((j) => String(j.hari) === hari)
+      .filter((j) => String(j.hari || '').trim().toLowerCase() === String(hari || '').trim().toLowerCase())
       .sort((a, b) => Number(a.jam_ke || 0) - Number(b.jam_ke || 0))
       .forEach((j) => {
         const key = String(j.kelas || '').trim();
@@ -282,13 +282,13 @@ export async function render(container, ctx) {
           scheduled.map((x) => `<option value="${esc(x.kelas)}">${esc(x.kelas)}${x.mapel ? ' • ' + esc(x.mapel) : ''}</option>`).join('') +
           `</optgroup>`;
       }
-      if ((showAllKelas || !scheduled.length) && others.length) {
+      if (showAllKelas && others.length) {
         html += `<optgroup label="Kelas Lainnya">` +
           others.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('') +
           `</optgroup>`;
       }
       if (!html) {
-        html = allKelas.map((k) => `<option value="${esc(k)}">${esc(k)}</option>`).join('');
+        html = `<option value="">— Tidak ada jadwal ${esc(hari)} —</option>`;
       }
       selKelas.innerHTML = html;
 
@@ -296,6 +296,8 @@ export async function render(container, ctx) {
         selKelas.value = preferKelas;
       } else if (scheduled.length) {
         selKelas.value = scheduled[0].kelas;
+      } else {
+        selKelas.value = '';
       }
       if (autoPickMapel && scheduled.length) {
         const hit = scheduled.find((x) => x.kelas === selKelas.value);
@@ -306,12 +308,11 @@ export async function render(container, ctx) {
 
       if (scheduled.length) {
         dayHint.textContent = `Jadwal ${hari}: ${scheduled.map((x) => x.kelas).join(', ')}`;
-        toggleAllBtn.hidden = false;
-        toggleAllBtn.textContent = showAllKelas ? 'Hanya hari ini' : 'Semua kelas';
       } else {
         dayHint.textContent = `${hari}: tidak ada jadwal`;
-        toggleAllBtn.hidden = true;
       }
+      toggleAllBtn.hidden = false;
+      toggleAllBtn.textContent = showAllKelas ? (scheduled.length ? 'Hanya hari ini' : 'Kunci sesuai jadwal') : 'Semua kelas';
     }
 
     function updateIndikatorPreview(r) {
