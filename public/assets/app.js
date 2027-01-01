@@ -291,52 +291,64 @@ export function applyVisualTheme(peng = state.pengaturan) {
   const root = document.documentElement;
   const isDark = root.getAttribute('data-theme') === 'dark';
   const base = /^#[0-9a-fA-F]{6}$/.test(String(peng.warna_dasar || '')) ? peng.warna_dasar : '#3d2e22';
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(peng.warna_aksen || '')) ? peng.warna_aksen : '#2f9e58';
   const st = root.style;
+  const isDarkColor = (hex) => luminance_(hex) < 0.42;
 
   const tint = peng.tema_tint || 'pastel';
   root.dataset.tint = tint;
+  let pastelHex = '#ead9c7';
+  let primaryHex = base;
+
   if (isDark) {
-    const bright = luminance_(base) < 0.22 ? mixHex_(base, '#ffffff', 0.45) : base;
-    st.setProperty('--primary', bright);
-    st.setProperty('--primary-mid', mixHex_(bright, '#ffffff', 0.16));
-    st.setProperty('--on-primary', luminance_(bright) > 0.45 ? '#14110f' : '#ffffff');
+    // Pastikan warna teks utama (--primary) cukup terang di atas kartu mode gelap
+    const baseLum = luminance_(base);
+    primaryHex = baseLum < 0.12 ? mixHex_(base, '#ffffff', 0.62)
+      : baseLum < 0.25 ? mixHex_(base, '#ffffff', 0.48)
+      : base;
+    st.setProperty('--primary', primaryHex);
+    st.setProperty('--primary-mid', mixHex_(primaryHex, '#ffffff', 0.22));
+    st.setProperty('--on-primary', isDarkColor(primaryHex) ? '#ffffff' : '#14110f');
     st.setProperty('--outer-bg', '#0d0b09');
     if (tint === 'netral') {
-      st.setProperty('--pastel', '#1f1a16');
+      pastelHex = '#1f1a16';
       st.setProperty('--primary-soft', '#26201a');
-      st.setProperty('--topbar-text', '#f3ede6');
     } else if (tint === 'pekat') {
-      st.setProperty('--pastel', mixHex_(base, '#000000', 0.25));
+      pastelHex = mixHex_(base, '#000000', 0.22);
       st.setProperty('--primary-soft', mixHex_(base, '#14110f', 0.72));
-      st.setProperty('--topbar-text', '#f3ede6');
     } else {
-      st.setProperty('--pastel', mixHex_(base, '#1a1511', 0.68));
-      st.setProperty('--primary-soft', mixHex_(base, '#14110f', 0.80));
-      st.setProperty('--topbar-text', '#f3ede6');
+      pastelHex = mixHex_(base, '#1a1511', 0.62);
+      st.setProperty('--primary-soft', mixHex_(base, '#14110f', 0.78));
     }
   } else {
-    st.setProperty('--primary', base);
-    st.setProperty('--primary-mid', mixHex_(base, '#ffffff', 0.28));
-    st.setProperty('--on-primary', luminance_(base) > 0.55 ? '#1a1a1a' : '#ffffff');
+    primaryHex = base;
+    st.setProperty('--primary', primaryHex);
+    st.setProperty('--primary-mid', isDarkColor(base) ? mixHex_(base, '#ffffff', 0.30) : mixHex_(base, '#000000', 0.22));
+    st.setProperty('--on-primary', isDarkColor(primaryHex) ? '#ffffff' : '#1a1a1a');
     if (tint === 'netral') {
-      st.setProperty('--pastel', '#ffffff');
+      pastelHex = '#ffffff';
       st.setProperty('--primary-soft', '#f5f4f2');
       st.setProperty('--outer-bg', '#f7f6f4');
-      st.setProperty('--topbar-text', '#1a1a1a');
     } else if (tint === 'pekat') {
-      st.setProperty('--pastel', base);
+      pastelHex = base;
       st.setProperty('--primary-soft', mixHex_(base, '#ffffff', 0.90));
       st.setProperty('--outer-bg', mixHex_(base, '#ffffff', 0.94));
-      st.setProperty('--topbar-text', luminance_(base) > 0.55 ? '#1a1a1a' : '#ffffff');
     } else {
-      st.setProperty('--pastel', mixHex_(base, '#ffffff', 0.82));
+      pastelHex = mixHex_(base, '#ffffff', 0.80);
       st.setProperty('--primary-soft', mixHex_(base, '#ffffff', 0.92));
       st.setProperty('--outer-bg', mixHex_(base, '#ffffff', 0.93));
-      st.setProperty('--topbar-text', '#1a1a1a');
     }
   }
 
-  if (peng.warna_aksen) st.setProperty('--accent', peng.warna_aksen);
+  const onPastel = isDarkColor(pastelHex) ? '#ffffff' : '#1a1a1a';
+  const onPastelMuted = isDarkColor(pastelHex) ? 'rgba(255,255,255,0.78)' : mixHex_(primaryHex, '#6b5e54', 0.35);
+  st.setProperty('--pastel', pastelHex);
+  st.setProperty('--topbar-text', onPastel);
+  st.setProperty('--topbar-muted', onPastelMuted);
+  st.setProperty('--on-pastel', onPastel);
+
+  st.setProperty('--accent', accent);
+  st.setProperty('--on-accent', isDarkColor(accent) ? '#ffffff' : '#14110f');
   if (peng.font && APP_CONFIG.FONT_MAP[peng.font]) {
     st.setProperty('--app-font', APP_CONFIG.FONT_MAP[peng.font]);
   }
