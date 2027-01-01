@@ -19,7 +19,7 @@ const CONFIG = {
     Jurnal: [
       'id', 'tanggal', 'kelas', 'mapel', 'materi', 'tujuan', 'refleksi',
       'hadir', 'sakit', 'izin', 'alpha', 'link_foto', 'semester',
-      'id_rencana', 'pertemuan_ke', 'tp_tercapai',
+      'id_rencana', 'pertemuan_ke', 'tp_tercapai', 'daftar_absen',
     ],
     Jadwal: ['hari', 'jam_ke', 'kelas', 'mapel', 'ruang'],
     Siswa: ['NIS', 'Nama', 'Kelas'],
@@ -224,8 +224,15 @@ function saveJurnal_(body) {
     id_rencana: idRencana,
     pertemuan_ke: body.pertemuan_ke === '' || body.pertemuan_ke == null ? '' : Number(body.pertemuan_ke),
     tp_tercapai: tpTercapai,
+    daftar_absen: typeof body.daftar_absen === 'string'
+      ? body.daftar_absen.trim()
+      : (Array.isArray(body.daftar_absen) ? JSON.stringify(body.daftar_absen) : (isEdit ? String(existing.daftar_absen || '') : '')),
   };
 
+  // Pastikan header daftar_absen ada di sheet Jurnal lama tanpa migrasi manual
+  if (sheet.getLastColumn() < headers.length) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
   const vals = toRow_(headers, record);
   if (isEdit) sheet.getRange(existing._row, 1, 1, headers.length).setValues([vals]);
   else sheet.appendRow(vals);
