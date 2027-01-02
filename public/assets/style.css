@@ -906,12 +906,43 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
 .jp-paper.portrait .jp-ptbl td { height: 52px; font-size: 0.58rem; }
 .jp-paper.portrait .jp-psign-box { min-width: 150px; }
 @media print {
+  body.ca-printing-jadwal {
+    -webkit-text-size-adjust: 100% !important;
+    text-size-adjust: 100% !important;
+    margin: 0 !important;
+  }
+  body.ca-printing-jadwal #ca-print-sheet {
+    display: block !important;
+    width: auto !important;
+    margin: 0 auto !important;
+    padding: 0 !important;
+  }
+  body.ca-printing-jadwal #ca-print-sheet .jp-paper.landscape {
+    width: 277mm !important;
+    max-width: 277mm !important;
+    min-width: 277mm !important;
+    font-size: 9pt !important;
+  }
+  body.ca-printing-jadwal #ca-print-sheet .jp-paper.portrait {
+    width: 190mm !important;
+    max-width: 190mm !important;
+    min-width: 190mm !important;
+    font-size: 8.5pt !important;
+  }
+  body.ca-printing-jadwal #ca-print-sheet .jp-ptbl th { font-size: 8pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-ptbl td { font-size: 7.5pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-pklas { font-size: 9pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-pmapel { font-size: 7pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-pkgt { font-size: 6.5pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-pleg { font-size: 7pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-psign { font-size: 8.5pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-psign-nip { font-size: 7.5pt !important; }
   body.ca-printing-jadwal .jp-paper,
   body.ca-printing-jadwal .kop-inner,
   body.ca-printing-jadwal .jp-ptbl,
   body.ca-printing-jadwal .jp-psign { break-inside: avoid; page-break-inside: avoid; }
-  body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 38px; }
-  body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 60px; }
+  body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 11.5mm; }
+  body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 16mm; }
 }
 
 /* ==================== TRUE WYSIWYG SCALED PRINT PREVIEW ==================== */

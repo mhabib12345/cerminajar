@@ -595,7 +595,7 @@ export async function loadRoute(routeName) {
   container.innerHTML = `<div class="card"><div class="skeleton" style="width:45%"></div><div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:70%"></div></div>`;
 
   try {
-    const mod = await import(`./pages/${valid}.js`);
+    const mod = await import(`./pages/${valid}.js?v=20270102b`);
     await mod.render(container, {
       state, api, config: APP_CONFIG, esc, todayStr, toast,
       confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getMapelOptions, getSemesterOptions, getJenjang, getSemesterJenis, navigate: loadRoute,
@@ -626,6 +626,27 @@ function lockScreen() {
   document.getElementById('login-view').hidden = false;
 }
 
+async function syncPengaturanFromServer({ force = false } = {}) {
+  try {
+    const remote = await api.getPengaturan();
+    if (remote && typeof remote === 'object') {
+      if (!force && isPengaturanDirty()) {
+        applyVisualTheme();
+      } else {
+        const merged = { ...state.pengaturan };
+        Object.entries(remote).forEach(([k, v]) => {
+          if (v !== undefined && v !== null) merged[k] = k === 'jam_mulai' ? normalizeTime(v, '07:00') : String(v);
+        });
+        state.pengaturan = saveLocalPengaturan(merged, { dirty: false });
+        if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;
+        applyVisualTheme();
+      }
+    }
+  } catch {
+    // Tetap berjalan dengan pengaturan lokal jika API belum terhubung
+  }
+}
+
 async function boot() {
   const savedDark = localStorage.getItem('cerminajar_dark') || 'light';
   document.documentElement.setAttribute('data-theme', savedDark);
@@ -640,10 +661,11 @@ async function boot() {
   ['btn-refresh', 'btn-sb-refresh'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) {
-      el.onclick = () => {
+      el.onclick = async () => {
         api.clearCache();
-        loadRoute(state.route);
-        toast('Data disegarkan dari Google Sheets');
+        await syncPengaturanFromServer({ force: true });
+        await loadRoute(state.route);
+        toast('Data & pengaturan disegarkan dari Google Sheets');
       };
     }
   });
@@ -661,25 +683,7 @@ async function boot() {
   applyVisualTheme();
 
   // Muat pengaturan dari server di latar belakang (jangan timpa perubahan lokal yang belum tersinkron)
-  try {
-    const remote = await api.getPengaturan();
-    if (remote && typeof remote === 'object') {
-      if (isPengaturanDirty()) {
-        // Ada perubahan lokal yang belum tersimpan ke GAS — pertahankan nilai lokal
-        applyVisualTheme();
-      } else {
-        const merged = { ...state.pengaturan };
-        Object.entries(remote).forEach(([k, v]) => {
-          if (v !== undefined && v !== null) merged[k] = k === 'jam_mulai' ? normalizeTime(v, '07:00') : String(v);
-        });
-        state.pengaturan = saveLocalPengaturan(merged, { dirty: false });
-        if (state.pengaturan.semester_aktif) state.semester = state.pengaturan.semester_aktif;
-        applyVisualTheme();
-      }
-    }
-  } catch {
-    // Tetap berjalan dengan pengaturan lokal jika API belum terhubung
-  }
+  await syncPengaturanFromServer({ force: false });
 
   setTimeout(() => {
     document.getElementById('splash-view').classList.add('is-hidden');

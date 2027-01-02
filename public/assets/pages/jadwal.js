@@ -1187,7 +1187,10 @@ export async function render(container, ctx) {
       };
       window.addEventListener('afterprint', cleanup);
       closeDialog();
-      setTimeout(() => window.print(), 80);
+      const imgs = Array.from(sheet.querySelectorAll('img'));
+      Promise.all(imgs.map((im) => im.complete ? null : new Promise((r) => { im.onload = r; im.onerror = r; }))).then(() => {
+        requestAnimationFrame(() => setTimeout(() => window.print(), 120));
+      });
     };
 
     const div = document.createElement('div');
