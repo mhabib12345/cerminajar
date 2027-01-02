@@ -703,17 +703,18 @@ export async function render(container, ctx) {
       };
     });
 
-    // Delete single TP
+    // Edit single TP
     container.querySelectorAll('[data-edit-tp]').forEach((btn) => {
       btn.onclick = (e) => {
         e.stopPropagation();
         const id = btn.dataset.editTp;
         const item = allRows.find((r) => String(r.id_rencana) === String(id));
         if (!item) return;
+        const code = computeCodeMap(groups).map.get(item.id_rencana) || 'TP';
         const wrap = document.createElement('div');
         wrap.innerHTML = `
           <form id="tp-edit-form">
-            <div style="margin-bottom:0.5rem"><span class="badge tp-badge-code">${esc(codeMap.get(item.id_rencana) || 'TP')}</span> <span class="muted" style="font-size:0.76rem">${esc(item.materi || '')}</span></div>
+            <div style="margin-bottom:0.5rem"><span class="badge tp-badge-code">${esc(code)}</span> <span class="muted" style="font-size:0.76rem">${esc(item.materi || '')}</span></div>
             <label for="tp-ed-text">Tujuan Pembelajaran (TP)</label>
             <textarea id="tp-ed-text" rows="3" required>${esc(item.tp || '')}</textarea>
             <label for="tp-ed-ind">Indikator / Keterangan (opsional)</label>
@@ -751,6 +752,7 @@ export async function render(container, ctx) {
       };
     });
 
+    // Delete single TP
     container.querySelectorAll('[data-del-tp]').forEach((btn) => {
       btn.onclick = async () => {
         const id = btn.dataset.delTp;
