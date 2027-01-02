@@ -1113,7 +1113,24 @@ export async function render(container, ctx) {
 
     const refreshPrev = () => {
       persistMeta();
-      div.querySelector('#jp-prev').innerHTML = buildPaperHtml();
+      const wrap = div.querySelector('#jp-prev');
+      if (!wrap) return;
+      wrap.innerHTML = `<div class="jp-scale-frame">${buildPaperHtml()}</div>`;
+      const frame = wrap.querySelector('.jp-scale-frame');
+      const paper = frame?.querySelector('.jp-paper');
+      if (!frame || !paper) return;
+      const applyScale = () => {
+        const realW = meta.orient === 'portrait' ? 718 : 1047;
+        const availW = Math.max(240, wrap.clientWidth - 20);
+        const scale = Math.min(1, availW / realW);
+        paper.style.transform = `scale(${scale})`;
+        frame.style.width = `${Math.round(realW * scale)}px`;
+        frame.style.height = `${Math.round(paper.offsetHeight * scale)}px`;
+      };
+      requestAnimationFrame(() => {
+        applyScale();
+        setTimeout(applyScale, 60);
+      });
     };
     div.querySelectorAll('#jp-orient-seg button').forEach((b) => {
       b.onclick = () => {

@@ -913,3 +913,23 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
   body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 38px; }
   body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 60px; }
 }
+
+/* ==================== TRUE WYSIWYG SCALED PRINT PREVIEW ==================== */
+.jp-preview-wrap { overflow: hidden; display: block; padding: 0.65rem; }
+.jp-scale-frame { position: relative; margin: 0 auto; overflow: hidden; }
+.jp-scale-frame > .jp-paper {
+  position: absolute; top: 0; left: 0;
+  transform-origin: top left;
+  min-width: 0 !important; max-width: none !important;
+  padding: 20px 22px; margin: 0;
+}
+.jp-scale-frame > .jp-paper.landscape { width: 1047px; }
+.jp-scale-frame > .jp-paper.portrait { width: 718px; }
+.jp-scale-frame > .jp-paper .jp-ptbl td { height: 50px; font-size: 0.72rem; }
+.jp-scale-frame > .jp-paper.portrait .jp-ptbl td { height: 68px; font-size: 0.7rem; }
+.jp-scale-frame > .jp-paper .jp-pklas { font-size: 0.88rem; }
+.jp-scale-frame > .jp-paper .jp-pmapel { font-size: 0.68rem; }
+.jp-scale-frame > .jp-paper .jp-ptbl th { font-size: 0.75rem; padding: 6px 4px; }
+.jp-scale-frame > .jp-paper .jp-psign { font-size: 0.8rem; }
+.jp-scale-frame > .jp-paper .jp-psign-nip { font-size: 0.72rem; }
+.jp-scale-frame > .jp-paper .jp-pleg { font-size: 0.72rem; }
