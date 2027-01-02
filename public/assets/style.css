@@ -918,17 +918,21 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
     padding: 0 !important;
   }
   body.ca-printing-jadwal #ca-print-sheet .jp-paper.landscape {
-    width: 277mm !important;
-    max-width: 277mm !important;
-    min-width: 277mm !important;
-    font-size: 9pt !important;
+    width: 283mm !important;
+    max-width: 283mm !important;
+    min-width: 283mm !important;
+    font-size: 8.5pt !important;
+    gap: 4px !important;
   }
   body.ca-printing-jadwal #ca-print-sheet .jp-paper.portrait {
-    width: 190mm !important;
-    max-width: 190mm !important;
-    min-width: 190mm !important;
+    width: 192mm !important;
+    max-width: 192mm !important;
+    min-width: 192mm !important;
     font-size: 8.5pt !important;
+    gap: 6px !important;
   }
+  body.ca-printing-jadwal #ca-print-sheet .jp-paper.landscape .jp-psign { margin-top: 4px; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-paper.landscape .jp-psign-space { height: 22px; }
   body.ca-printing-jadwal #ca-print-sheet .jp-ptbl th { font-size: 8pt !important; }
   body.ca-printing-jadwal #ca-print-sheet .jp-ptbl td { font-size: 7.5pt !important; }
   body.ca-printing-jadwal #ca-print-sheet .jp-pklas { font-size: 9pt !important; }
@@ -941,8 +945,8 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
   body.ca-printing-jadwal .kop-inner,
   body.ca-printing-jadwal .jp-ptbl,
   body.ca-printing-jadwal .jp-psign { break-inside: avoid; page-break-inside: avoid; }
-  body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 11.5mm; }
-  body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 16mm; }
+  body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 9.2mm; padding: 2px 3px; }
+  body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 15mm; }
 }
 
 /* ==================== TRUE WYSIWYG SCALED PRINT PREVIEW ==================== */
@@ -976,3 +980,26 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
 }
 html[data-theme="dark"] .jd-jum-pre { background: #3b2c1a; color: #f7d09c; }
 .jd-jum-lbl { display: block; font-size: 0.58rem; font-weight: 700; color: var(--muted); margin-top: 1px; }
+
+/* Detail kegiatan kustom & slot khusus Jumat di Preview & Cetak PDF */
+.jp-pkgt-nm { font-weight: 800; line-height: 1.12; }
+.jp-pkgt-tm { font-size: 0.48rem; font-weight: 600; opacity: 0.82; line-height: 1.1; margin-top: 1px; }
+.jp-jum-pre-p {
+  font-size: 0.5rem; font-weight: 700; color: #7c4810; background: #fdf1e3;
+  border-left: 2.5px solid #c7721a; border-radius: 2px; padding: 1.5px 3px; margin-bottom: 2px; line-height: 1.15;
+}
+.jp-jum-time-p { font-size: 0.5rem; font-weight: 700; color: #555; text-align: center; line-height: 1.15; }
+.jp-jum-lbl-p { font-size: 0.5rem; font-weight: 700; color: #333; line-height: 1.12; margin-top: 1px; }
+.jp-jum-brk-p {
+  font-size: 0.48rem; font-weight: 800; text-align: center; color: #3d2e22;
+  background: #f3eae0; border-radius: 2px; padding: 1.5px 3px; margin-top: 2px; line-height: 1.12;
+}
+.jp-paper.grayscale .jp-jum-pre-p { background: #ebebeb; color: #111; border-left-color: #111; border: 1px dashed #333; border-left-width: 2.5px; border-left-style: solid; }
+.jp-paper.grayscale .jp-jum-brk-p { background: #e8e8e8; color: #111; }
+@media print {
+  body.ca-printing-jadwal #ca-print-sheet .jp-pkgt-tm { font-size: 5.8pt !important; }
+  body.ca-printing-jadwal #ca-print-sheet .jp-jum-pre-p,
+  body.ca-printing-jadwal #ca-print-sheet .jp-jum-time-p,
+  body.ca-printing-jadwal #ca-print-sheet .jp-jum-lbl-p,
+  body.ca-printing-jadwal #ca-print-sheet .jp-jum-brk-p { font-size: 5.8pt !important; }
+}

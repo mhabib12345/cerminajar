@@ -838,6 +838,14 @@ export async function render(container, ctx) {
           const key = `${d}:${row.jp}`;
           if (covered.has(key)) return '';
           const jumSlot = isJum ? jumInfo.map.get(row.jp) : null;
+          const jumBrk = isJum ? jumInfo.breaksAfter.get(row.jp) : null;
+          const jumPreHtml = isJum && row.jp === 1 && jumInfo.preItems?.length
+            ? jumInfo.preItems.map((pi) => `<div class="jp-jum-pre-p">${esc(pi.nama)} · ${esc(pi.start)}–${esc(pi.end)}</div>`).join('')
+            : '';
+          const renderPKgt = (list) => list.map((k) => {
+            const tm = kegiatanTimeLabel(k, cfg);
+            return `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}"><div class="jp-pkgt-nm">${esc(k.nama)}</div>${tm ? `<div class="jp-pkgt-tm">${esc(tm)}</div>` : ''}</div>`;
+          }).join('');
           const slotStart = jumSlot ? jumSlot.start : row.start;
           const slotEnd = jumSlot ? jumSlot.end : row.end;
           const b = startMap.get(key);
@@ -854,17 +862,20 @@ export async function render(container, ctx) {
                 });
               }
             }
-            const kHtml = kgtList.map((k) => `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}">${esc(k.nama)}</div>`).join('');
+            const kHtml = renderPKgt(kgtList);
+            const jumEnd = isJum ? jumInfo.map.get(row.jp + span - 1) : null;
+            const endBrk = isJum ? jumInfo.breaksAfter.get(row.jp + span - 1) : null;
+            const brkHtml = endBrk ? `<div class="jp-jum-brk-p">☕ ${esc(endBrk.nama)} ${esc(endBrk.start)}–${esc(endBrk.end)}</div>` : '';
             const c = colorForKelas(b.kelas);
             const patCls = meta.colorMode === 'grayscale' ? `jp-pat-${c.pat}` : '';
-            const jumEnd = isJum ? jumInfo.map.get(row.jp + span - 1) : null;
             const dTxt = isJum && jumSlot ? `${jumSlot.start}–${(jumEnd || jumSlot).end}` : durUnit(b.dur, cfg);
-            return `<td rowspan="${span}">${kHtml}<div class="jp-pblk ${patCls}" style="--c-bg:${c.bg};--c-bd:${c.bd};--c-fg:${c.fg}"><div class="jp-plbl"><span class="jp-pklas">${esc(b.kelas)}</span><span class="jp-pmapel">${esc(b.mapel)}</span><span style="font-size:0.52rem;opacity:0.78">${esc(dTxt)}</span></div></div></td>`;
+            return `<td rowspan="${span}">${jumPreHtml}${kHtml}<div class="jp-pblk ${patCls}" style="--c-bg:${c.bg};--c-bd:${c.bd};--c-fg:${c.fg}"><div class="jp-plbl"><span class="jp-pklas">${esc(b.kelas)}</span><span class="jp-pmapel">${esc(b.mapel)}</span><span style="font-size:0.52rem;opacity:0.78">${esc(dTxt)}</span></div></div>${brkHtml}</td>`;
           }
-          const kHtml = meta.showKgt
-            ? kegiatanForSlot(d, row.jp, slotStart, slotEnd).map((k) => `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}">${esc(k.nama)}</div>`).join('')
-            : '';
-          return `<td>${jumSlot ? `<div style="font-size:0.5rem;color:#555;text-align:right">${jumSlot.start}–${jumSlot.end}</div>` : ''}${kHtml}</td>`;
+          const kHtml = meta.showKgt ? renderPKgt(kegiatanForSlot(d, row.jp, slotStart, slotEnd)) : '';
+          const jTimeHtml = jumSlot ? `<div class="jp-jum-time-p">${esc(jumSlot.start)}–${esc(jumSlot.end)}</div>` : '';
+          const jLblHtml = jumSlot?.label ? `<div class="jp-jum-lbl-p">${esc(jumSlot.label)}</div>` : '';
+          const jBrkHtml = jumBrk ? `<div class="jp-jum-brk-p">☕ ${esc(jumBrk.nama)} ${esc(jumBrk.start)}–${esc(jumBrk.end)}</div>` : '';
+          return `<td>${jumPreHtml}${jTimeHtml}${jLblHtml}${kHtml}${jBrkHtml}</td>`;
         }).join('');
         return `<tr><td class="jp-ptime"><div style="font-weight:900;font-size:0.66rem">${esc(jpName(row.jp, cfg))}</div><div style="font-size:0.56rem;color:#444">${row.start}–${row.end}</div></td>${cells}</tr>`;
       }).join('');
@@ -1178,17 +1189,45 @@ export async function render(container, ctx) {
       if (!sheet) { sheet = document.createElement('div'); sheet.id = 'ca-print-sheet'; document.body.appendChild(sheet); }
       let pageSt = document.getElementById('ca-print-page-style');
       if (!pageSt) { pageSt = document.createElement('style'); pageSt.id = 'ca-print-page-style'; document.head.appendChild(pageSt); }
-      pageSt.textContent = `@page { size: A4 ${meta.orient}; margin: 10mm; }`;
+      const isLand = meta.orient === 'landscape';
+      const marginMm = isLand ? 7 : 9;
+      pageSt.textContent = `@page { size: A4 ${meta.orient}; margin: ${marginMm}mm; }`;
       sheet.innerHTML = buildPaperHtml();
       document.body.classList.add('ca-printing-jadwal');
+      const paper = sheet.querySelector('.jp-paper');
+      const fitOnePage = () => {
+        if (!paper) return;
+        paper.style.zoom = '';
+        // Temporarily measure sheet offscreen at physical print width
+        const prevDisp = sheet.style.display;
+        const prevVis = sheet.style.visibility;
+        const prevPos = sheet.style.position;
+        sheet.style.display = 'block';
+        sheet.style.visibility = 'hidden';
+        sheet.style.position = 'fixed';
+        const pxPerMm = 96 / 25.4;
+        const maxH = (isLand ? 210 - marginMm * 2 : 297 - marginMm * 2) * pxPerMm - 6;
+        const targetW = (isLand ? 297 - marginMm * 2 : 210 - marginMm * 2) * pxPerMm;
+        paper.style.width = `${targetW}px`;
+        const h = paper.getBoundingClientRect().height;
+        if (h > maxH && maxH > 0) {
+          paper.style.zoom = String(Math.max(0.62, +(maxH / h).toFixed(3)));
+        }
+        paper.style.width = '';
+        sheet.style.display = prevDisp;
+        sheet.style.visibility = prevVis;
+        sheet.style.position = prevPos;
+      };
       const cleanup = () => {
         document.body.classList.remove('ca-printing-jadwal');
+        if (paper) paper.style.zoom = '';
         window.removeEventListener('afterprint', cleanup);
       };
       window.addEventListener('afterprint', cleanup);
       closeDialog();
       const imgs = Array.from(sheet.querySelectorAll('img'));
       Promise.all(imgs.map((im) => im.complete ? null : new Promise((r) => { im.onload = r; im.onerror = r; }))).then(() => {
+        fitOnePage();
         requestAnimationFrame(() => setTimeout(() => window.print(), 120));
       });
     };
