@@ -77,17 +77,21 @@ export async function render(container, ctx) {
   function buildPrintHeaderHtml(docTitle, docSub = '') {
     const p = state.pengaturan || {};
     const school = String(p.nama_sekolah || '').trim() || 'UPT SMP NEGERI';
+    const fsB12 = Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13));
+    const fsSek = Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17));
+    const fsAlm = Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9));
+    const fsNss = Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10));
     const line5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
     return `
       <div class="ca-print-only ${useKopPrint ? 'is-on' : ''}">
         <div class="kop-inner">
           ${p.kop_logo ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo)}" alt="Logo kiri" /></div>` : (p.kop_logo_kanan ? `<div class="kop-logo-slot"></div>` : '')}
           <div class="kop-text">
-            ${p.kop_baris1 ? `<div class="kop-l1">${esc(p.kop_baris1)}</div>` : ''}
-            ${p.kop_baris2 ? `<div class="kop-l2">${esc(p.kop_baris2)}</div>` : ''}
-            <div class="kop-l3">${esc(school)}</div>
-            ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
-            ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+            ${p.kop_baris1 ? `<div class="kop-l1" style="font-size:${fsB12}pt">${esc(p.kop_baris1)}</div>` : ''}
+            ${p.kop_baris2 ? `<div class="kop-l2" style="font-size:${fsB12}pt">${esc(p.kop_baris2)}</div>` : ''}
+            <div class="kop-l3" style="font-size:${fsSek}pt">${esc(school)}</div>
+            ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4" style="font-size:${fsAlm}pt">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
+            ${line5 ? `<div class="kop-l5" style="font-size:${fsNss}pt">${esc(line5)}</div>` : ''}
           </div>
           ${p.kop_logo_kanan ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo_kanan)}" alt="Logo kanan" /></div>` : (p.kop_logo ? `<div class="kop-logo-slot"></div>` : '')}
         </div>

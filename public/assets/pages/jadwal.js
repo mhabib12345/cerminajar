@@ -782,16 +782,20 @@ export async function render(container, ctx) {
           </div>`
         : '';
 
+      const fsB12 = Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13));
+      const fsSek = Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17));
+      const fsAlm = Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9));
+      const fsNss = Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10));
       const line5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
       const kopHtml = meta.useKop
         ? `<div class="kop-inner" style="font-family:'Times New Roman',Times,Georgia,serif;margin-bottom:4px">
             ${p.kop_logo ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo)}" alt="Logo kiri" /></div>` : (p.kop_logo_kanan ? `<div class="kop-logo-slot"></div>` : '')}
             <div class="kop-text">
-              ${p.kop_baris1 ? `<div class="kop-l1">${esc(p.kop_baris1)}</div>` : ''}
-              ${p.kop_baris2 ? `<div class="kop-l2">${esc(p.kop_baris2)}</div>` : ''}
-              <div class="kop-l3">${esc(meta.school)}</div>
-              ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
-              ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+              ${p.kop_baris1 ? `<div class="kop-l1" style="font-size:${fsB12}pt">${esc(p.kop_baris1)}</div>` : ''}
+              ${p.kop_baris2 ? `<div class="kop-l2" style="font-size:${fsB12}pt">${esc(p.kop_baris2)}</div>` : ''}
+              <div class="kop-l3" style="font-size:${fsSek}pt">${esc(meta.school)}</div>
+              ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4" style="font-size:${fsAlm}pt">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
+              ${line5 ? `<div class="kop-l5" style="font-size:${fsNss}pt">${esc(line5)}</div>` : ''}
             </div>
             ${p.kop_logo_kanan ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo_kanan)}" alt="Logo kanan" /></div>` : (p.kop_logo ? `<div class="kop-logo-slot"></div>` : '')}
           </div>
@@ -862,15 +866,20 @@ export async function render(container, ctx) {
 
         c2d.textAlign = 'center';
         c2d.fillStyle = '#111';
-        let ky = pad + 26;
-        if (p.kop_baris1) { c2d.font = 'bold 24px Georgia, serif'; c2d.fillText(String(p.kop_baris1).toUpperCase(), W / 2, ky); ky += 28; }
-        if (p.kop_baris2) { c2d.font = 'bold 24px Georgia, serif'; c2d.fillText(String(p.kop_baris2).toUpperCase(), W / 2, ky); ky += 34; }
-        c2d.font = 'bold 31px Georgia, serif';
-        c2d.fillText(meta.school.toUpperCase(), W / 2, ky); ky += 24;
-        if (p.kop_alamat) { c2d.font = '16px Georgia, serif'; c2d.fillStyle = '#222'; c2d.fillText(p.kop_alamat, W / 2, ky); ky += 20; }
-        if (p.kop_kontak) { c2d.font = '15px Georgia, serif'; c2d.fillStyle = '#222'; c2d.fillText(p.kop_kontak, W / 2, ky); ky += 20; }
+        const pt2px = 1.95; // skala A4 150 DPI
+        const pxB12 = Math.round((Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13))) * pt2px);
+        const pxSek = Math.round((Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17))) * pt2px);
+        const pxAlm = Math.round((Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9))) * pt2px);
+        const pxNss = Math.round((Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10))) * pt2px);
+        let ky = pad + Math.max(24, pxB12);
+        if (p.kop_baris1) { c2d.font = `bold ${pxB12}px Georgia, serif`; c2d.fillText(String(p.kop_baris1).toUpperCase(), W / 2, ky); ky += Math.round(pxB12 * 1.18); }
+        if (p.kop_baris2) { c2d.font = `bold ${pxB12}px Georgia, serif`; c2d.fillText(String(p.kop_baris2).toUpperCase(), W / 2, ky); ky += Math.round(pxSek * 1.12); }
+        c2d.font = `bold ${pxSek}px Georgia, serif`;
+        c2d.fillText(meta.school.toUpperCase(), W / 2, ky); ky += Math.round(pxAlm * 1.45);
+        if (p.kop_alamat) { c2d.font = `${pxAlm}px Georgia, serif`; c2d.fillStyle = '#222'; c2d.fillText(p.kop_alamat, W / 2, ky); ky += Math.round(pxAlm * 1.25); }
+        if (p.kop_kontak) { c2d.font = `${pxAlm}px Georgia, serif`; c2d.fillStyle = '#222'; c2d.fillText(p.kop_kontak, W / 2, ky); ky += Math.round(pxNss * 1.25); }
         const l5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
-        if (l5) { c2d.font = 'bold 17px Georgia, serif'; c2d.fillStyle = '#111'; c2d.fillText(l5, W / 2, ky); ky += 12; }
+        if (l5) { c2d.font = `bold ${pxNss}px Georgia, serif`; c2d.fillStyle = '#111'; c2d.fillText(l5, W / 2, ky); ky += 12; }
 
         const lineY = Math.max(pad + logoBox + 14, ky + 6);
         c2d.strokeStyle = '#111'; c2d.lineWidth = 4;

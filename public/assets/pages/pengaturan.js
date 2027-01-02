@@ -149,6 +149,12 @@ export async function render(container, ctx) {
               <input type="text" name="kop_npsn" id="inp-kop-npsn" value="${esc(peng.kop_npsn || '')}" placeholder="20500496" />
             </div>
           </div>
+          <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:0.4rem;margin-bottom:0.65rem">
+            <div><label>Ukuran Instansi (pt)</label><input type="number" name="kop_fs_b12" id="inp-kop-fs-b12" min="8" max="24" value="${esc(peng.kop_fs_b12 || '13')}" style="margin-bottom:0" /></div>
+            <div><label>Ukuran Sekolah (pt)</label><input type="number" name="kop_fs_sekolah" id="inp-kop-fs-sek" min="10" max="32" value="${esc(peng.kop_fs_sekolah || '17')}" style="margin-bottom:0" /></div>
+            <div><label>Ukuran Alamat (pt)</label><input type="number" name="kop_fs_alamat" id="inp-kop-fs-alm" min="6" max="16" value="${esc(peng.kop_fs_alamat || '9')}" style="margin-bottom:0" /></div>
+            <div><label>Ukuran NSS (pt)</label><input type="number" name="kop_fs_nss" id="inp-kop-fs-nss" min="6" max="18" value="${esc(peng.kop_fs_nss || '10')}" style="margin-bottom:0" /></div>
+          </div>
           <h3>Tahun Ajaran &amp; Semester Aktif</h3>
           <div class="grid-2">
             <div>
@@ -251,21 +257,25 @@ export async function render(container, ctx) {
         const kt = body.querySelector('#inp-kop-kontak')?.value.trim() || '';
         const nss = body.querySelector('#inp-kop-nss')?.value.trim() || '';
         const npsn = body.querySelector('#inp-kop-npsn')?.value.trim() || '';
+        const fsB12 = Math.max(8, Math.min(24, Number(body.querySelector('#inp-kop-fs-b12')?.value) || 13));
+        const fsSek = Math.max(10, Math.min(32, Number(body.querySelector('#inp-kop-fs-sek')?.value) || 17));
+        const fsAlm = Math.max(6, Math.min(16, Number(body.querySelector('#inp-kop-fs-alm')?.value) || 9));
+        const fsNss = Math.max(6, Math.min(18, Number(body.querySelector('#inp-kop-fs-nss')?.value) || 10));
         const line5 = [nss ? `NSS : ${nss}` : '', npsn ? `NPSN : ${npsn}` : ''].filter(Boolean).join('        ');
         box.innerHTML = `<div class="kop-inner">
           <div class="kop-logo-slot">${logo ? `<img src="${esc(logo)}" alt="Logo kiri" />` : `<div class="kop-logo-empty">Kiri</div>`}</div>
           <div class="kop-text">
-            <div class="kop-l1">${esc(b1)}</div>
-            <div class="kop-l2">${esc(b2)}</div>
-            <div class="kop-l3">${esc(b3)}</div>
-            <div class="kop-l4">${esc(al)}${kt ? `<br/>${esc(kt)}` : ''}</div>
-            ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+            <div class="kop-l1" style="font-size:${fsB12}pt">${esc(b1)}</div>
+            <div class="kop-l2" style="font-size:${fsB12}pt">${esc(b2)}</div>
+            <div class="kop-l3" style="font-size:${fsSek}pt">${esc(b3)}</div>
+            <div class="kop-l4" style="font-size:${fsAlm}pt">${esc(al)}${kt ? `<br/>${esc(kt)}` : ''}</div>
+            ${line5 ? `<div class="kop-l5" style="font-size:${fsNss}pt">${esc(line5)}</div>` : ''}
           </div>
           <div class="kop-logo-slot">${logoR ? `<img src="${esc(logoR)}" alt="Logo kanan" />` : `<div class="kop-logo-empty">Kanan</div>`}</div>
         </div>`;
       };
       renderKopPreview();
-      ['#inp-kop-b1', '#inp-kop-b2', 'input[name="nama_sekolah"]', '#inp-kop-alamat', '#inp-kop-kontak', '#inp-kop-nss', '#inp-kop-npsn'].forEach((sel) => {
+      ['#inp-kop-b1', '#inp-kop-b2', 'input[name="nama_sekolah"]', '#inp-kop-alamat', '#inp-kop-kontak', '#inp-kop-nss', '#inp-kop-npsn', '#inp-kop-fs-b12', '#inp-kop-fs-sek', '#inp-kop-fs-alm', '#inp-kop-fs-nss'].forEach((sel) => {
         const el = body.querySelector(sel);
         if (el) el.addEventListener('input', renderKopPreview);
       });
