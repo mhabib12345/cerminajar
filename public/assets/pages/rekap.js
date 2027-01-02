@@ -81,11 +81,17 @@ export async function render(container, ctx) {
     const fsSek = Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17));
     const fsAlm = Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9));
     const fsNss = Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10));
+    const lgSz = Math.max(40, Math.min(100, Number(p.kop_logo_size) || 64));
+    const lgAl = ['flex-start', 'center', 'flex-end'].includes(p.kop_logo_align) ? p.kop_logo_align : 'center';
+    const lgPad = Math.max(0, Math.min(36, Number(p.kop_logo_pad) || 0));
+    const slotSt = `width:${lgSz}px;height:${lgSz}px`;
+    const imgSt = `max-width:${lgSz}px;max-height:${lgSz}px`;
+    const hasAnyLogo = Boolean(p.kop_logo || p.kop_logo_kanan);
     const line5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
     return `
       <div class="ca-print-only ${useKopPrint ? 'is-on' : ''}">
-        <div class="kop-inner">
-          ${p.kop_logo ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo)}" alt="Logo kiri" /></div>` : (p.kop_logo_kanan ? `<div class="kop-logo-slot"></div>` : '')}
+        <div class="kop-inner" style="align-items:${lgAl};padding-inline:${lgPad}px">
+          ${p.kop_logo ? `<div class="kop-logo-slot" style="${slotSt}"><img src="${esc(p.kop_logo)}" style="${imgSt}" alt="Logo kiri" /></div>` : (hasAnyLogo ? `<div class="kop-logo-slot" style="${slotSt}"></div>` : '')}
           <div class="kop-text">
             ${p.kop_baris1 ? `<div class="kop-l1" style="font-size:${fsB12}pt">${esc(p.kop_baris1)}</div>` : ''}
             ${p.kop_baris2 ? `<div class="kop-l2" style="font-size:${fsB12}pt">${esc(p.kop_baris2)}</div>` : ''}
@@ -93,7 +99,7 @@ export async function render(container, ctx) {
             ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4" style="font-size:${fsAlm}pt">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
             ${line5 ? `<div class="kop-l5" style="font-size:${fsNss}pt">${esc(line5)}</div>` : ''}
           </div>
-          ${p.kop_logo_kanan ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo_kanan)}" alt="Logo kanan" /></div>` : (p.kop_logo ? `<div class="kop-logo-slot"></div>` : '')}
+          ${p.kop_logo_kanan ? `<div class="kop-logo-slot" style="${slotSt}"><img src="${esc(p.kop_logo_kanan)}" style="${imgSt}" alt="Logo kanan" /></div>` : (hasAnyLogo ? `<div class="kop-logo-slot" style="${slotSt}"></div>` : '')}
         </div>
         <div style="text-align:center;margin-top:8px">
           <div style="font-size:1.05rem;font-weight:900;text-transform:uppercase">${esc(docTitle)}</div>

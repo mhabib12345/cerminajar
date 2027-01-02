@@ -155,6 +155,11 @@ export async function render(container, ctx) {
             <div><label>Ukuran Alamat (pt)</label><input type="number" name="kop_fs_alamat" id="inp-kop-fs-alm" min="6" max="16" value="${esc(peng.kop_fs_alamat || '9')}" style="margin-bottom:0" /></div>
             <div><label>Ukuran NSS (pt)</label><input type="number" name="kop_fs_nss" id="inp-kop-fs-nss" min="6" max="18" value="${esc(peng.kop_fs_nss || '10')}" style="margin-bottom:0" /></div>
           </div>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.4rem;margin-bottom:0.65rem">
+            <div><label>Ukuran Logo (px)</label><input type="number" name="kop_logo_size" id="inp-kop-logo-sz" min="40" max="100" value="${esc(peng.kop_logo_size || '64')}" style="margin-bottom:0" /></div>
+            <div><label>Posisi Logo</label><select name="kop_logo_align" id="inp-kop-logo-al" style="margin-bottom:0"><option value="flex-start" ${peng.kop_logo_align === 'flex-start' ? 'selected' : ''}>Atas</option><option value="center" ${(peng.kop_logo_align || 'center') === 'center' ? 'selected' : ''}>Tengah</option><option value="flex-end" ${peng.kop_logo_align === 'flex-end' ? 'selected' : ''}>Bawah</option></select></div>
+            <div><label>Jarak Tepi (px)</label><input type="number" name="kop_logo_pad" id="inp-kop-logo-pad" min="0" max="36" value="${esc(peng.kop_logo_pad || '0')}" style="margin-bottom:0" /></div>
+          </div>
           <h3>Tahun Ajaran &amp; Semester Aktif</h3>
           <div class="grid-2">
             <div>
@@ -261,9 +266,14 @@ export async function render(container, ctx) {
         const fsSek = Math.max(10, Math.min(32, Number(body.querySelector('#inp-kop-fs-sek')?.value) || 17));
         const fsAlm = Math.max(6, Math.min(16, Number(body.querySelector('#inp-kop-fs-alm')?.value) || 9));
         const fsNss = Math.max(6, Math.min(18, Number(body.querySelector('#inp-kop-fs-nss')?.value) || 10));
+        const lgSz = Math.max(40, Math.min(100, Number(body.querySelector('#inp-kop-logo-sz')?.value) || 64));
+        const lgAl = ['flex-start', 'center', 'flex-end'].includes(body.querySelector('#inp-kop-logo-al')?.value) ? body.querySelector('#inp-kop-logo-al').value : 'center';
+        const lgPad = Math.max(0, Math.min(36, Number(body.querySelector('#inp-kop-logo-pad')?.value) || 0));
+        const slotStyle = `width:${lgSz}px;height:${lgSz}px`;
+        const imgStyle = `max-width:${lgSz}px;max-height:${lgSz}px`;
         const line5 = [nss ? `NSS : ${nss}` : '', npsn ? `NPSN : ${npsn}` : ''].filter(Boolean).join('        ');
-        box.innerHTML = `<div class="kop-inner">
-          <div class="kop-logo-slot">${logo ? `<img src="${esc(logo)}" alt="Logo kiri" />` : `<div class="kop-logo-empty">Kiri</div>`}</div>
+        box.innerHTML = `<div class="kop-inner" style="align-items:${lgAl};padding-inline:${lgPad}px">
+          <div class="kop-logo-slot" style="${slotStyle}">${logo ? `<img src="${esc(logo)}" style="${imgStyle}" alt="Logo kiri" />` : `<div class="kop-logo-empty">Kiri</div>`}</div>
           <div class="kop-text">
             <div class="kop-l1" style="font-size:${fsB12}pt">${esc(b1)}</div>
             <div class="kop-l2" style="font-size:${fsB12}pt">${esc(b2)}</div>
@@ -271,11 +281,12 @@ export async function render(container, ctx) {
             <div class="kop-l4" style="font-size:${fsAlm}pt">${esc(al)}${kt ? `<br/>${esc(kt)}` : ''}</div>
             ${line5 ? `<div class="kop-l5" style="font-size:${fsNss}pt">${esc(line5)}</div>` : ''}
           </div>
-          <div class="kop-logo-slot">${logoR ? `<img src="${esc(logoR)}" alt="Logo kanan" />` : `<div class="kop-logo-empty">Kanan</div>`}</div>
+          <div class="kop-logo-slot" style="${slotStyle}">${logoR ? `<img src="${esc(logoR)}" style="${imgStyle}" alt="Logo kanan" />` : `<div class="kop-logo-empty">Kanan</div>`}</div>
         </div>`;
       };
       renderKopPreview();
-      ['#inp-kop-b1', '#inp-kop-b2', 'input[name="nama_sekolah"]', '#inp-kop-alamat', '#inp-kop-kontak', '#inp-kop-nss', '#inp-kop-npsn', '#inp-kop-fs-b12', '#inp-kop-fs-sek', '#inp-kop-fs-alm', '#inp-kop-fs-nss'].forEach((sel) => {
+      const lgAlEl = body.querySelector('#inp-kop-logo-al'); if (lgAlEl) lgAlEl.addEventListener('change', renderKopPreview);
+      ['#inp-kop-b1', '#inp-kop-b2', 'input[name="nama_sekolah"]', '#inp-kop-alamat', '#inp-kop-kontak', '#inp-kop-nss', '#inp-kop-npsn', '#inp-kop-fs-b12', '#inp-kop-fs-sek', '#inp-kop-fs-alm', '#inp-kop-fs-nss', '#inp-kop-logo-sz', '#inp-kop-logo-pad'].forEach((sel) => {
         const el = body.querySelector(sel);
         if (el) el.addEventListener('input', renderKopPreview);
       });
