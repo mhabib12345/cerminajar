@@ -287,7 +287,10 @@ export async function render(container, ctx) {
                   ${t.indikator ? `<div class="muted" style="font-size:0.76rem;margin-top:2px">• ${esc(t.indikator)}</div>` : ''}
                 </div>
               </div>
-              ${selectMode ? '' : `<button type="button" class="tp-icon-btn del" data-del-tp="${esc(t.id_rencana)}" title="Hapus">✕</button>`}
+              ${selectMode ? '' : `<div style="display:flex;gap:3px;flex:none">
+                <button type="button" class="tp-icon-btn" data-edit-tp="${esc(t.id_rencana)}" title="Edit TP">✎</button>
+                <button type="button" class="tp-icon-btn del" data-del-tp="${esc(t.id_rencana)}" title="Hapus">✕</button>
+              </div>`}
             </div>
           `;
         }).join('') : `<p class="muted" style="text-align:center;font-size:0.8rem;margin:0.4rem 0">Belum ada TP.</p>`;
@@ -701,6 +704,53 @@ export async function render(container, ctx) {
     });
 
     // Delete single TP
+    container.querySelectorAll('[data-edit-tp]').forEach((btn) => {
+      btn.onclick = (e) => {
+        e.stopPropagation();
+        const id = btn.dataset.editTp;
+        const item = rows.find((r) => String(r.id_rencana) === String(id));
+        if (!item) return;
+        const wrap = document.createElement('div');
+        wrap.innerHTML = `
+          <form id="tp-edit-form">
+            <div style="margin-bottom:0.5rem"><span class="badge tp-badge-code">${esc(codeMap.get(item.id_rencana) || 'TP')}</span> <span class="muted" style="font-size:0.76rem">${esc(item.materi || '')}</span></div>
+            <label for="tp-ed-text">Tujuan Pembelajaran (TP)</label>
+            <textarea id="tp-ed-text" rows="3" required>${esc(item.tp || '')}</textarea>
+            <label for="tp-ed-ind">Indikator / Keterangan (opsional)</label>
+            <input type="text" id="tp-ed-ind" value="${esc(item.indikator || '')}" placeholder="Opsional" />
+            <div class="dialog-actions">
+              <button type="button" class="btn btn-sm btn-secondary" id="tp-ed-cancel">Batal</button>
+              <button type="submit" class="btn btn-sm btn-primary" id="tp-ed-save">Simpan</button>
+            </div>
+          </form>
+        `;
+        wrap.querySelector('#tp-ed-cancel').onclick = () => closeDialog();
+        wrap.querySelector('#tp-edit-form').onsubmit = async (ev) => {
+          ev.preventDefault();
+          const newTp = wrap.querySelector('#tp-ed-text').value.trim();
+          const newInd = wrap.querySelector('#tp-ed-ind').value.trim();
+          if (!newTp) { toast('Isi TP wajib diisi', 'err'); return; }
+          const saveBtn = wrap.querySelector('#tp-ed-save');
+          saveBtn.disabled = true;
+          saveBtn.textContent = 'Menyimpan...';
+          try {
+            const payload = { ...item, tp: newTp, indikator: newInd };
+            const saved = await api.saveRencana(payload);
+            const idx = rows.findIndex((r) => String(r.id_rencana) === String(id));
+            if (idx >= 0) rows[idx] = { ...rows[idx], ...payload, ...(saved || {}) };
+            closeDialog();
+            toast('TP diperbarui', 'ok');
+            draw();
+          } catch (err) {
+            saveBtn.disabled = false;
+            saveBtn.textContent = 'Simpan';
+            toast('Gagal menyimpan TP: ' + err.message, 'err');
+          }
+        };
+        openDialog('Edit TP', wrap);
+      };
+    });
+
     container.querySelectorAll('[data-del-tp]').forEach((btn) => {
       btn.onclick = async () => {
         const id = btn.dataset.delTp;
