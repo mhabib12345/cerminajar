@@ -900,3 +900,16 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
   .ca-print-only .kop-inner { border-bottom: 3px double #111; padding-bottom: 6px; font-family: "Times New Roman", Times, Georgia, serif; }
   .ca-print-only .kop-logo-slot img { max-width: 64px; max-height: 64px; object-fit: contain; }
 }
+
+/* ==================== SKALA PROPORSIONAL PORTRAIT / LANDSCAPE ==================== */
+.jp-paper.landscape .jp-ptbl td { height: 36px; }
+.jp-paper.portrait .jp-ptbl td { height: 52px; font-size: 0.58rem; }
+.jp-paper.portrait .jp-psign-box { min-width: 150px; }
+@media print {
+  body.ca-printing-jadwal .jp-paper,
+  body.ca-printing-jadwal .kop-inner,
+  body.ca-printing-jadwal .jp-ptbl,
+  body.ca-printing-jadwal .jp-psign { break-inside: avoid; page-break-inside: avoid; }
+  body.ca-printing-jadwal .jp-paper.landscape .jp-ptbl td { height: 38px; }
+  body.ca-printing-jadwal .jp-paper.portrait .jp-ptbl td { height: 60px; }
+}

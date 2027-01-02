@@ -782,13 +782,14 @@ export async function render(container, ctx) {
           </div>`
         : '';
 
-      const fsB12 = Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13));
-      const fsSek = Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17));
-      const fsAlm = Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9));
-      const fsNss = Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10));
-      const lgSz = Math.max(40, Math.min(100, Number(p.kop_logo_size) || 64));
+      const oScale = meta.orient === 'portrait' ? 0.85 : 1;
+      const fsB12 = +(Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13)) * oScale).toFixed(1);
+      const fsSek = +(Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17)) * oScale).toFixed(1);
+      const fsAlm = +(Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9)) * oScale).toFixed(1);
+      const fsNss = +(Math.max(6, Math.min(18, Number(p.kop_fs_nss) || 10)) * oScale).toFixed(1);
+      const lgSz = Math.round(Math.max(40, Math.min(100, Number(p.kop_logo_size) || 64)) * oScale);
       const lgAl = ['flex-start', 'center', 'flex-end'].includes(p.kop_logo_align) ? p.kop_logo_align : 'center';
-      const lgPad = Math.max(0, Math.min(36, Number(p.kop_logo_pad) || 0));
+      const lgPad = Math.round(Math.max(0, Math.min(36, Number(p.kop_logo_pad) || 0)) * oScale);
       const slotSt = `width:${lgSz}px;height:${lgSz}px`;
       const imgSt = `max-width:${lgSz}px;max-height:${lgSz}px`;
       const hasAnyLogo = Boolean(p.kop_logo || p.kop_logo_kanan);
@@ -856,11 +857,12 @@ export async function render(container, ctx) {
 
       let topY = pad + 100;
       if (meta.useKop) {
+        const wScale = W / 1754; // 1.0 di Landscape, ~0.71 di Portrait
         const [imgL, imgR] = await Promise.all([loadImgSafe(p.kop_logo), loadImgSafe(p.kop_logo_kanan)]);
-        const logoBox = Math.round(Math.max(40, Math.min(100, Number(p.kop_logo_size) || 64)) * 1.75);
-        const logoPad = Math.round(Math.max(0, Math.min(36, Number(p.kop_logo_pad) || 0)) * 1.75);
+        const logoBox = Math.round(Math.max(40, Math.min(100, Number(p.kop_logo_size) || 64)) * 1.75 * wScale);
+        const logoPad = Math.round(Math.max(0, Math.min(36, Number(p.kop_logo_pad) || 0)) * 1.75 * wScale);
         const lgAl = ['flex-start', 'center', 'flex-end'].includes(p.kop_logo_align) ? p.kop_logo_align : 'center';
-        const headerEstH = Math.max(logoBox + 12, 128);
+        const headerEstH = Math.max(logoBox + 12, Math.round(132 * wScale));
         const logoY = lgAl === 'flex-start' ? pad + 2 : (lgAl === 'flex-end' ? pad + headerEstH - logoBox : pad + Math.round((headerEstH - logoBox) / 2));
         const drawLogo = (im, x, y) => {
           if (!im) return;
@@ -876,7 +878,7 @@ export async function render(container, ctx) {
 
         c2d.textAlign = 'center';
         c2d.fillStyle = '#111';
-        const pt2px = 1.95; // skala A4 150 DPI
+        const pt2px = 1.95 * wScale;
         const pxB12 = Math.round((Math.max(8, Math.min(24, Number(p.kop_fs_b12) || 13))) * pt2px);
         const pxSek = Math.round((Math.max(10, Math.min(32, Number(p.kop_fs_sekolah) || 17))) * pt2px);
         const pxAlm = Math.round((Math.max(6, Math.min(16, Number(p.kop_fs_alamat) || 9))) * pt2px);
@@ -1030,8 +1032,8 @@ export async function render(container, ctx) {
 
       if (meta.showSign) {
         c2d.textAlign = 'left'; c2d.fillStyle = '#111';
-        const lx = pad + 40;
-        const rx = W - pad - 320;
+        const lx = pad + (isLand ? 40 : 20);
+        const rx = W - pad - (isLand ? 320 : 280);
         c2d.font = '18px sans-serif';
         c2d.fillText('Mengetahui,', lx, footY);
         c2d.fillText('Kepala Sekolah', lx, footY + 24);
