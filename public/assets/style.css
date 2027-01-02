@@ -933,3 +933,15 @@ html[data-theme="dark"] .rk-pct-warn { color: #f0b15a; }
 .jp-scale-frame > .jp-paper .jp-psign { font-size: 0.8rem; }
 .jp-scale-frame > .jp-paper .jp-psign-nip { font-size: 0.72rem; }
 .jp-scale-frame > .jp-paper .jp-pleg { font-size: 0.72rem; }
+
+/* ==================== SLOT MANUAL JUMAT ==================== */
+.jd-jrow-hd { display: grid; grid-template-columns: 76px 76px 86px 1fr 28px; gap: 4px; font-size: 0.64rem; font-weight: 800; color: var(--muted); margin-bottom: 3px; }
+.jd-jrow-edit { display: grid; grid-template-columns: 76px 76px 86px 1fr 28px; gap: 4px; margin-bottom: 4px; align-items: center; }
+.jd-jrow-edit input, .jd-jrow-edit select { margin-bottom: 0; padding: 0.3rem 0.35rem; font-size: 0.74rem; }
+.jd-jum-pre {
+  display: block; font-size: 0.58rem; font-weight: 700;
+  color: #7c4810; background: #fdf1e3; border-left: 2.5px solid #c7721a;
+  border-radius: 4px; padding: 2px 4px; margin-bottom: 2px; line-height: 1.15;
+}
+html[data-theme="dark"] .jd-jum-pre { background: #3b2c1a; color: #f7d09c; }
+.jd-jum-lbl { display: block; font-size: 0.58rem; font-weight: 700; color: var(--muted); margin-top: 1px; }

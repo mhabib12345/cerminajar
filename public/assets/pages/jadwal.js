@@ -53,6 +53,8 @@ export async function render(container, ctx) {
     const jumOv = ov.Jumat || {};
     const jumActive = jumOv.aktif !== false;
     const brkJum = Array.isArray(jumOv.istirahat) ? jumOv.istirahat : [{ setelah_jam: 2, durasi: 15, nama: 'Istirahat Jumat' }];
+    const jfSlots = Array.isArray(jumOv.slots) ? jumOv.slots.filter((s) => s && s.start && s.end) : [];
+    const jfMode = jfSlots.length > 0 ? 'manual' : 'auto';
     return {
       jpLabel: String(p.jp_label || 'JP').trim() || 'JP',
       jpStart: Number(p.jp_start) === 0 ? 0 : 1,
@@ -60,10 +62,12 @@ export async function render(container, ctx) {
       durasi: Math.max(20, Number(p.durasi_jam) || 40),
       jumlah: Math.max(4, Math.min(12, Number(p.jumlah_jam) || 8)),
       istirahat: Array.isArray(brkReg) ? brkReg : [],
-      jumatOn: jumActive && Boolean(jumOv.durasi_jam || jumOv.jumlah_jam || jumOv.jam_mulai || Array.isArray(jumOv.istirahat)),
+      jumatOn: jumActive && Boolean(jfSlots.length || jumOv.durasi_jam || jumOv.jumlah_jam || jumOv.jam_mulai || Array.isArray(jumOv.istirahat)),
+      jfMode,
+      jfSlots,
       jfMulai: String(jumOv.jam_mulai || p.jam_mulai || '07:00').slice(0, 5),
       jfDurasi: Math.max(20, Number(jumOv.durasi_jam) || 35),
-      jfJumlah: Math.max(3, Math.min(10, Number(jumOv.jumlah_jam) || 6)),
+      jfJumlah: Math.max(1, Math.min(10, Number(jumOv.jumlah_jam) || 6)),
       jfIstirahat: brkJum,
       sabtuOn: ov.Sabtu ? ov.Sabtu.aktif !== false : false,
       rawOverride: ov,
@@ -78,7 +82,10 @@ export async function render(container, ctx) {
   }
   function getDayMaxJp(hari, cfg) {
     if (hari === 'Sabtu' && !cfg.sabtuOn) return 0;
-    if (hari === 'Jumat' && cfg.jumatOn) return cfg.jfJumlah;
+    if (hari === 'Jumat' && cfg.jumatOn) {
+      if (cfg.jfMode === 'manual') return Math.max(1, cfg.jfSlots.filter((s) => s.type === 'jp').length);
+      return cfg.jfJumlah;
+    }
     return cfg.jumlah;
   }
 
@@ -100,6 +107,25 @@ export async function render(container, ctx) {
   function computeJumSlots(cfg) {
     const map = new Map();
     const breaksAfter = new Map();
+    const preItems = [];
+    if (cfg.jumatOn && cfg.jfMode === 'manual' && cfg.jfSlots.length) {
+      let jpIdx = 0;
+      cfg.jfSlots.forEach((s) => {
+        const start = String(s.start || '07:00').slice(0, 5);
+        const end = String(s.end || '07:40').slice(0, 5);
+        const dur = Math.max(0, toMin(end) - toMin(start));
+        const label = String(s.label || '').trim();
+        if (s.type === 'jp') {
+          jpIdx += 1;
+          map.set(jpIdx, { start, end, label });
+        } else if (jpIdx === 0) {
+          preItems.push({ nama: label || (s.type === 'brk' ? 'Istirahat' : 'Kegiatan'), durasi: dur, start, end });
+        } else {
+          breaksAfter.set(jpIdx, { nama: label || (s.type === 'brk' ? 'Istirahat' : 'Kegiatan'), durasi: dur, start, end });
+        }
+      });
+      return { map, breaksAfter, preItems };
+    }
     const start = cfg.jumatOn ? cfg.jfMulai : cfg.mulai;
     const dur = cfg.jumatOn ? cfg.jfDurasi : cfg.durasi;
     const count = cfg.jumatOn ? cfg.jfJumlah : cfg.jumlah;
@@ -107,7 +133,7 @@ export async function render(container, ctx) {
 
     let t = toMin(start);
     for (let jp = 1; jp <= count; jp++) {
-      map.set(jp, { start: fmtMin(t), end: fmtMin(t + dur) });
+      map.set(jp, { start: fmtMin(t), end: fmtMin(t + dur), label: '' });
       t += dur;
       const brk = brks.find((b) => Number(b.setelah_jam) === jp);
       if (brk && jp < count) {
@@ -115,7 +141,7 @@ export async function render(container, ctx) {
         t += Number(brk.durasi) || 15;
       }
     }
-    return { map, breaksAfter };
+    return { map, breaksAfter, preItems };
   }
 
   function classStyle(kelas) {
@@ -419,6 +445,16 @@ export async function render(container, ctx) {
     const cfg = getJamCfg();
     let draftReg = cfg.istirahat.map((x) => ({ setelah_jam: Number(x.setelah_jam) || 3, durasi: Number(x.durasi) || 15, nama: x.nama || 'Istirahat' }));
     let draftJum = cfg.jfIstirahat.map((x) => ({ setelah_jam: Number(x.setelah_jam) || 2, durasi: Number(x.durasi) || 15, nama: x.nama || 'Istirahat Jumat' }));
+    let jfModeDraft = cfg.jfMode;
+    let draftJumSlots = cfg.jfSlots.length
+      ? cfg.jfSlots.map((s) => ({ start: String(s.start).slice(0, 5), end: String(s.end).slice(0, 5), type: s.type || 'jp', label: s.label || '' }))
+      : [
+          { start: '06:50', end: '07:50', type: 'kgt', label: 'Jumat Pagi' },
+          { start: '07:50', end: '08:35', type: 'jp', label: 'Pembinaan Wali' },
+          { start: '08:35', end: '09:10', type: 'brk', label: 'Istirahat' },
+          { start: '09:10', end: '09:50', type: 'jp', label: 'Pelajaran' },
+          { start: '09:50', end: '10:30', type: 'jp', label: 'Pelajaran' },
+        ];
 
     const div = document.createElement('div');
     div.innerHTML = `
@@ -454,17 +490,36 @@ export async function render(container, ctx) {
           Aktifkan jam khusus Jumat
         </label>
         <div id="jd-jum-wrap" style="opacity:${cfg.jumatOn ? '1' : '0.45'}">
-          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.45rem;margin-bottom:0.65rem">
-            <div><label>Mulai</label><input type="time" id="jd-jf-mulai" value="${esc(cfg.jfMulai)}" style="margin-bottom:0" /></div>
-            <div><label>Durasi (m)</label><input type="number" id="jd-jf-durasi" min="20" max="60" value="${cfg.jfDurasi}" style="margin-bottom:0" /></div>
-            <div><label>Jumlah</label><input type="number" id="jd-jf-jumlah" min="3" max="10" value="${cfg.jfJumlah}" style="margin-bottom:0" /></div>
+          <div class="tp-row-flex tp-between" style="margin-bottom:0.55rem;flex-wrap:wrap;gap:0.35rem">
+            <div class="tp-seg" id="jd-jf-mode-seg">
+              <button type="button" class="${jfModeDraft === 'auto' ? 'active' : ''}" data-jfm="auto">Otomatis</button>
+              <button type="button" class="${jfModeDraft === 'manual' ? 'active' : ''}" data-jfm="manual">Per Baris (Manual)</button>
+            </div>
           </div>
-          <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem">
-            <strong style="font-size:0.76rem">Istirahat Jumat</strong>
-            <button type="button" class="btn btn-sm btn-secondary" id="jd-add-brk-jum">+ Tambah</button>
+          <div id="jd-jf-auto" ${jfModeDraft === 'manual' ? 'hidden' : ''}>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.45rem;margin-bottom:0.65rem">
+              <div><label>Mulai</label><input type="time" id="jd-jf-mulai" value="${esc(cfg.jfMulai)}" style="margin-bottom:0" /></div>
+              <div><label>Durasi (m)</label><input type="number" id="jd-jf-durasi" min="20" max="60" value="${cfg.jfDurasi}" style="margin-bottom:0" /></div>
+              <div><label>Jumlah</label><input type="number" id="jd-jf-jumlah" min="1" max="10" value="${cfg.jfJumlah}" style="margin-bottom:0" /></div>
+            </div>
+            <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem">
+              <strong style="font-size:0.76rem">Istirahat Jumat</strong>
+              <button type="button" class="btn btn-sm btn-secondary" id="jd-add-brk-jum">+ Tambah</button>
+            </div>
+            <div class="jd-brk-hd"><span>Setelah</span><span>Menit</span><span>Nama</span><span></span></div>
+            <div id="jd-brk-jum"></div>
           </div>
-          <div class="jd-brk-hd"><span>Setelah</span><span>Menit</span><span>Nama</span><span></span></div>
-          <div id="jd-brk-jum"></div>
+          <div id="jd-jf-manual" ${jfModeDraft === 'manual' ? '' : 'hidden'}>
+            <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem;flex-wrap:wrap;gap:0.3rem">
+              <strong style="font-size:0.75rem">Baris Waktu Jumat</strong>
+              <div style="display:flex;gap:0.3rem">
+                <button type="button" class="btn btn-sm btn-secondary" id="jd-preset-jum">Preset 06.50–10.30</button>
+                <button type="button" class="btn btn-sm btn-secondary" id="jd-add-jrow">+ Baris</button>
+              </div>
+            </div>
+            <div class="jd-jrow-hd"><span>Mulai</span><span>Selesai</span><span>Jenis</span><span>Label</span><span></span></div>
+            <div id="jd-jrows-box"></div>
+          </div>
         </div>
       </div>
 
@@ -503,8 +558,58 @@ export async function render(container, ctx) {
       });
     }
 
+    function drawJumRows() {
+      const box = div.querySelector('#jd-jrows-box');
+      if (!box) return;
+      box.innerHTML = draftJumSlots.map((s, i) => `
+        <div class="jd-jrow-edit">
+          <input type="time" value="${esc(s.start)}" data-ji="${i}" data-jf="start" />
+          <input type="time" value="${esc(s.end)}" data-ji="${i}" data-jf="end" />
+          <select data-ji="${i}" data-jf="type">
+            <option value="jp" ${s.type === 'jp' ? 'selected' : ''}>JP</option>
+            <option value="brk" ${s.type === 'brk' ? 'selected' : ''}>Istirahat</option>
+            <option value="kgt" ${s.type === 'kgt' ? 'selected' : ''}>Kegiatan</option>
+          </select>
+          <input type="text" value="${esc(s.label || '')}" placeholder="Keterangan" data-ji="${i}" data-jf="label" />
+          <button type="button" class="tp-icon-btn del" data-jdel="${i}">✕</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-ji]').forEach((inp) => {
+        inp.onchange = () => { draftJumSlots[Number(inp.dataset.ji)][inp.dataset.jf] = inp.value; };
+      });
+      box.querySelectorAll('[data-jdel]').forEach((btn) => {
+        btn.onclick = () => { draftJumSlots.splice(Number(btn.dataset.jdel), 1); drawJumRows(); };
+      });
+    }
+
     drawBrks('#jd-brk-reg', draftReg);
     drawBrks('#jd-brk-jum', draftJum);
+    drawJumRows();
+
+    div.querySelectorAll('#jd-jf-mode-seg [data-jfm]').forEach((b) => {
+      b.onclick = () => {
+        jfModeDraft = b.dataset.jfm;
+        div.querySelectorAll('#jd-jf-mode-seg [data-jfm]').forEach((x) => x.classList.toggle('active', x === b));
+        div.querySelector('#jd-jf-auto').hidden = jfModeDraft === 'manual';
+        div.querySelector('#jd-jf-manual').hidden = jfModeDraft !== 'manual';
+      };
+    });
+    div.querySelector('#jd-add-jrow').onclick = () => {
+      const last = draftJumSlots[draftJumSlots.length - 1];
+      const nextStart = last?.end || '07:00';
+      draftJumSlots.push({ start: nextStart, end: fmtMin(toMin(nextStart) + 40), type: 'jp', label: 'Pelajaran' });
+      drawJumRows();
+    };
+    div.querySelector('#jd-preset-jum').onclick = () => {
+      draftJumSlots = [
+        { start: '06:50', end: '07:50', type: 'kgt', label: 'Jumat Pagi' },
+        { start: '07:50', end: '08:35', type: 'jp', label: 'Pembinaan Wali' },
+        { start: '08:35', end: '09:10', type: 'brk', label: 'Istirahat' },
+        { start: '09:10', end: '09:50', type: 'jp', label: 'Pelajaran' },
+        { start: '09:50', end: '10:30', type: 'jp', label: 'Pelajaran' },
+      ];
+      drawJumRows();
+    };
 
     div.querySelectorAll('[data-jtab]').forEach((b) => {
       b.onclick = () => {
@@ -527,13 +632,20 @@ export async function render(container, ctx) {
       const sabOn = div.querySelector('#jd-sab-on').checked;
       nextOv.Sabtu = sabOn ? { aktif: true } : { aktif: false };
       const jumOn = div.querySelector('#jd-jum-on').checked;
-      nextOv.Jumat = jumOn ? {
-        aktif: true,
-        jam_mulai: div.querySelector('#jd-jf-mulai').value || '07:00',
-        durasi_jam: Math.max(20, Number(div.querySelector('#jd-jf-durasi').value) || 35),
-        jumlah_jam: Math.max(3, Math.min(10, Number(div.querySelector('#jd-jf-jumlah').value) || 6)),
-        istirahat: draftJum.filter((b) => b.setelah_jam > 0 && b.durasi > 0).sort((a, b) => a.setelah_jam - b.setelah_jam),
-      } : { aktif: true };
+      nextOv.Jumat = jumOn ? (
+        jfModeDraft === 'manual'
+          ? {
+              aktif: true,
+              slots: draftJumSlots.filter((s) => s.start && s.end),
+            }
+          : {
+              aktif: true,
+              jam_mulai: div.querySelector('#jd-jf-mulai').value || '07:00',
+              durasi_jam: Math.max(20, Number(div.querySelector('#jd-jf-durasi').value) || 35),
+              jumlah_jam: Math.max(1, Math.min(10, Number(div.querySelector('#jd-jf-jumlah').value) || 6)),
+              istirahat: draftJum.filter((b) => b.setelah_jam > 0 && b.durasi > 0).sort((a, b) => a.setelah_jam - b.setelah_jam),
+            }
+      ) : { aktif: true };
 
       const payload = {
         jp_label: div.querySelector('#jd-jp-label').value.trim() || 'JP',
@@ -1178,7 +1290,9 @@ export async function render(container, ctx) {
 
     const brkRegTxt = cfg.istirahat.length ? cfg.istirahat.map((b) => `${jpName(Number(b.setelah_jam), cfg)} (${b.durasi}m)`).join(', ') : '—';
     const jumPill = cfg.jumatOn
-      ? `<span class="jd-pill jum">Jum: ${esc(cfg.jfMulai)} · ${cfg.jfDurasi}m · ${durUnit(cfg.jfJumlah, cfg)}${cfg.jfIstirahat.length ? ` · ☕ ${cfg.jfIstirahat.map((b) => b.setelah_jam).join(',')}` : ''}</span>`
+      ? (cfg.jfMode === 'manual'
+          ? `<span class="jd-pill jum">Jum: Manual · ${durUnit(getDayMaxJp('Jumat', cfg), cfg)} (${esc(cfg.jfSlots[0]?.start || '')}–${esc(cfg.jfSlots[cfg.jfSlots.length - 1]?.end || '')})</span>`
+          : `<span class="jd-pill jum">Jum: ${esc(cfg.jfMulai)} · ${cfg.jfDurasi}m · ${durUnit(cfg.jfJumlah, cfg)}${cfg.jfIstirahat.length ? ` · ☕ ${cfg.jfIstirahat.map((b) => b.setelah_jam).join(',')}` : ''}</span>`)
       : '';
 
     const thead = `<thead><tr><th>${esc(cfg.jpLabel)}</th>${activeDays.map((d) => `<th class="${d === 'Jumat' && cfg.jumatOn ? 'th-jum' : ''}">${DAY_SHORT[d] || d}</th>`).join('')}</tr></thead>`;
@@ -1233,10 +1347,15 @@ export async function render(container, ctx) {
             </div>
           </td>`;
         }
+        const jumPreHtml = isJum && row.jp === 1 && jumInfo.preItems?.length
+          ? jumInfo.preItems.map((pi) => `<span class="jd-jum-pre">${esc(pi.nama)} · ${pi.start}–${pi.end}</span>`).join('')
+          : '';
         return `<td class="jd-slot ${isJum ? 'is-jum' : ''}" data-hari="${d}" data-jp="${row.jp}">
+          ${jumPreHtml}
           ${jumSlot ? `<span class="jd-jum-time">${jumSlot.start}–${jumSlot.end}</span>` : ''}
+          ${jumSlot?.label ? `<span class="jd-jum-lbl">${esc(jumSlot.label)}</span>` : ''}
           ${kgtHtml}
-          ${jumBrk ? `<span class="jd-jum-brk">☕ ${jumBrk.start} (${jumBrk.durasi}m)</span>` : ''}
+          ${jumBrk ? `<span class="jd-jum-brk">☕ ${esc(jumBrk.nama)} ${jumBrk.start}–${jumBrk.end}</span>` : ''}
         </td>`;
       }).join('');
       return `<tr><td class="jd-time-cell"><div class="jd-time-jp">${esc(jpName(row.jp, cfg))}</div><div class="jd-time-range">${row.start}–${row.end}</div></td>${cells}</tr>`;
