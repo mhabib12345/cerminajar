@@ -1003,3 +1003,9 @@ html[data-theme="dark"] .jd-jum-pre { background: #3b2c1a; color: #f7d09c; }
   body.ca-printing-jadwal #ca-print-sheet .jp-jum-lbl-p,
   body.ca-printing-jadwal #ca-print-sheet .jp-jum-brk-p { font-size: 5.8pt !important; }
 }
+
+/* ==================== BARIS PRA-JP ==================== */
+.jd-pre-row td.jd-pre-cell { background: color-mix(in srgb, var(--pastel) 28%, var(--surface)); vertical-align: middle; min-height: 36px; height: auto; }
+.jd-pre-row td.jd-time-cell { background: color-mix(in srgb, var(--pastel) 42%, var(--surface)); }
+.jp-ppre td { background: #fcf7f0; vertical-align: middle; height: auto !important; padding: 3px !important; }
+.jp-paper.grayscale .jp-ppre td { background: #f7f7f7; }

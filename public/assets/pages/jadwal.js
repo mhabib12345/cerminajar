@@ -53,14 +53,19 @@ export async function render(container, ctx) {
     const jumOv = ov.Jumat || {};
     const jumActive = jumOv.aktif !== false;
     const brkJum = Array.isArray(jumOv.istirahat) ? jumOv.istirahat : [{ setelah_jam: 2, durasi: 15, nama: 'Istirahat Jumat' }];
+    const regOv = ov.Reguler || {};
+    const regSlots = Array.isArray(regOv.slots) ? regOv.slots.filter((s) => s && s.start && s.end) : [];
+    const regMode = regSlots.length > 0 ? 'manual' : 'auto';
     const jfSlots = Array.isArray(jumOv.slots) ? jumOv.slots.filter((s) => s && s.start && s.end) : [];
     const jfMode = jfSlots.length > 0 ? 'manual' : 'auto';
     return {
       jpLabel: String(p.jp_label || 'JP').trim() || 'JP',
       jpStart: Number(p.jp_start) === 0 ? 0 : 1,
+      regMode,
+      regSlots,
       mulai: String(p.jam_mulai || '07:00').slice(0, 5),
       durasi: Math.max(20, Number(p.durasi_jam) || 40),
-      jumlah: Math.max(4, Math.min(12, Number(p.jumlah_jam) || 8)),
+      jumlah: regMode === 'manual' ? Math.max(1, regSlots.filter((s) => s.type === 'jp').length) : Math.max(4, Math.min(12, Number(p.jumlah_jam) || 8)),
       istirahat: Array.isArray(brkReg) ? brkReg : [],
       jumatOn: jumActive && Boolean(jfSlots.length || jumOv.durasi_jam || jumOv.jumlah_jam || jumOv.jam_mulai || Array.isArray(jumOv.istirahat)),
       jfMode,
@@ -90,6 +95,25 @@ export async function render(container, ctx) {
   }
 
   function computeRegTimeline(cfg) {
+    if (cfg.regMode === 'manual' && cfg.regSlots.length) {
+      const rows = [];
+      let jpIdx = 0;
+      cfg.regSlots.forEach((s) => {
+        const start = String(s.start || '07:00').slice(0, 5);
+        const end = String(s.end || '07:40').slice(0, 5);
+        const dur = Math.max(0, toMin(end) - toMin(start));
+        const label = String(s.label || '').trim();
+        if (s.type === 'jp') {
+          jpIdx += 1;
+          rows.push({ kind: 'jp', jp: jpIdx, start, end, label });
+        } else if (jpIdx === 0) {
+          rows.push({ kind: 'pre', start, end, durasi: dur, label: label || 'Pra-JP' });
+        } else {
+          rows.push({ kind: 'brk', label: label || (s.type === 'brk' ? 'Istirahat' : 'Kegiatan'), durasi: dur, start, end });
+        }
+      });
+      return rows;
+    }
     const rows = [];
     let t = toMin(cfg.mulai);
     for (let jp = 1; jp <= cfg.jumlah; jp++) {
@@ -102,6 +126,38 @@ export async function render(container, ctx) {
       }
     }
     return rows;
+  }
+
+  function kegiatanForPraJp(hari, firstJpStart) {
+    const hNorm = String(hari || '').trim().toLowerCase();
+    const limitMin = toMin(firstJpStart || '07:00');
+    return kegiatan.filter((k) => {
+      if (String(k.tampil_di_grid) === 'false' || k.tampil_di_grid === false) return false;
+      const days = String(k.hari || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      if (!days.includes(hNorm)) return false;
+      if (k.waktu_mode === 'range') {
+        return Boolean(k.waktu_mulai) && toMin(k.waktu_mulai) < limitMin;
+      }
+      if (k.waktu_mode === 'before_jam') {
+        return (Number(k.jam_ke) || 1) === 1;
+      }
+      return false;
+    });
+  }
+
+  function getPraJpMeta(regTl, jumInfo, activeDays) {
+    const preRows = regTl.filter((r) => r.kind === 'pre');
+    const firstJp = regTl.find((r) => r.kind === 'jp');
+    const firstJpStart = firstJp?.start || '07:00';
+    let hasKgtPre = false;
+    activeDays.forEach((d) => {
+      if (d !== 'Jumat' && kegiatanForPraJp(d, firstJpStart).length) hasKgtPre = true;
+    });
+    const hasJumPre = Boolean(jumInfo?.preItems?.length);
+    const show = preRows.length > 0 || hasKgtPre || hasJumPre;
+    const preStart = preRows[0]?.start || jumInfo?.preItems?.[0]?.start || '06:50';
+    const preEnd = preRows[preRows.length - 1]?.end || firstJpStart;
+    return { show, firstJpStart, preStart, preEnd, preRows };
   }
 
   function computeJumSlots(cfg) {
@@ -160,8 +216,12 @@ export async function render(container, ctx) {
       if (!days.includes(hNorm)) return false;
       if (k.waktu_mode === 'range') {
         if (!slotStart || !slotEnd || !k.waktu_mulai || !k.waktu_selesai) return false;
+        // Skip activities that belong exclusively to Pra-JP row (start < JP1 && end <= JP1)
+        if (jp === 1 && toMin(k.waktu_selesai) <= toMin(slotStart)) return false;
+        if (jp === 1 && toMin(k.waktu_mulai) < toMin(slotStart)) return false;
         return toMin(k.waktu_mulai) < toMin(slotEnd) && toMin(k.waktu_selesai) > toMin(slotStart);
       }
+      if (k.waktu_mode === 'before_jam' && Number(k.jam_ke) === 1 && jp === 1) return false;
       return Number(k.jam_ke) === Number(jp);
     });
   }
@@ -445,6 +505,22 @@ export async function render(container, ctx) {
     const cfg = getJamCfg();
     let draftReg = cfg.istirahat.map((x) => ({ setelah_jam: Number(x.setelah_jam) || 3, durasi: Number(x.durasi) || 15, nama: x.nama || 'Istirahat' }));
     let draftJum = cfg.jfIstirahat.map((x) => ({ setelah_jam: Number(x.setelah_jam) || 2, durasi: Number(x.durasi) || 15, nama: x.nama || 'Istirahat Jumat' }));
+    let regModeDraft = cfg.regMode;
+    let draftRegSlots = cfg.regSlots.length
+      ? cfg.regSlots.map((s) => ({ start: String(s.start).slice(0, 5), end: String(s.end).slice(0, 5), type: s.type || 'jp', label: s.label || '' }))
+      : [
+          { start: '06:50', end: '07:25', type: 'kgt', label: 'Doa & MBG' },
+          { start: '07:25', end: '08:05', type: 'jp', label: '' },
+          { start: '08:05', end: '08:45', type: 'jp', label: '' },
+          { start: '08:45', end: '09:25', type: 'jp', label: '' },
+          { start: '09:25', end: '10:05', type: 'jp', label: '' },
+          { start: '10:05', end: '10:30', type: 'brk', label: 'Istirahat' },
+          { start: '10:30', end: '11:10', type: 'jp', label: '' },
+          { start: '11:10', end: '11:45', type: 'jp', label: '' },
+          { start: '11:45', end: '12:45', type: 'brk', label: 'Ishoma' },
+          { start: '12:45', end: '13:25', type: 'jp', label: '' },
+          { start: '13:25', end: '14:05', type: 'jp', label: '' },
+        ];
     let jfModeDraft = cfg.jfMode;
     let draftJumSlots = cfg.jfSlots.length
       ? cfg.jfSlots.map((s) => ({ start: String(s.start).slice(0, 5), end: String(s.end).slice(0, 5), type: s.type || 'jp', label: s.label || '' }))
@@ -471,17 +547,36 @@ export async function render(container, ctx) {
       </div>
 
       <div id="jd-panel-reg" style="border-top:1px solid var(--border);padding-top:0.65rem">
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.45rem;margin-bottom:0.65rem">
-          <div><label>Mulai</label><input type="time" id="jd-mulai" value="${esc(cfg.mulai)}" style="margin-bottom:0" /></div>
-          <div><label>Durasi (m)</label><input type="number" id="jd-durasi" min="20" max="60" value="${cfg.durasi}" style="margin-bottom:0" /></div>
-          <div><label>Jumlah</label><input type="number" id="jd-jumlah" min="4" max="12" value="${cfg.jumlah}" style="margin-bottom:0" /></div>
+        <div class="tp-row-flex tp-between" style="margin-bottom:0.55rem;flex-wrap:wrap;gap:0.35rem">
+          <div class="tp-seg" id="jd-reg-mode-seg">
+            <button type="button" class="${regModeDraft === 'auto' ? 'active' : ''}" data-regm="auto">Otomatis</button>
+            <button type="button" class="${regModeDraft === 'manual' ? 'active' : ''}" data-regm="manual">Per Baris (Manual)</button>
+          </div>
         </div>
-        <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem">
-          <strong style="font-size:0.76rem">Istirahat (Sen–Kam)</strong>
-          <button type="button" class="btn btn-sm btn-secondary" id="jd-add-brk-reg">+ Tambah</button>
+        <div id="jd-reg-auto" ${regModeDraft === 'manual' ? 'hidden' : ''}>
+          <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:0.45rem;margin-bottom:0.65rem">
+            <div><label>Mulai</label><input type="time" id="jd-mulai" value="${esc(cfg.mulai)}" style="margin-bottom:0" /></div>
+            <div><label>Durasi (m)</label><input type="number" id="jd-durasi" min="20" max="60" value="${cfg.durasi}" style="margin-bottom:0" /></div>
+            <div><label>Jumlah</label><input type="number" id="jd-jumlah" min="4" max="12" value="${cfg.jumlah}" style="margin-bottom:0" /></div>
+          </div>
+          <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem">
+            <strong style="font-size:0.76rem">Istirahat (Sen–Kam)</strong>
+            <button type="button" class="btn btn-sm btn-secondary" id="jd-add-brk-reg">+ Tambah</button>
+          </div>
+          <div class="jd-brk-hd"><span>Setelah</span><span>Menit</span><span>Nama</span><span></span></div>
+          <div id="jd-brk-reg"></div>
         </div>
-        <div class="jd-brk-hd"><span>Setelah</span><span>Menit</span><span>Nama</span><span></span></div>
-        <div id="jd-brk-reg"></div>
+        <div id="jd-reg-manual" ${regModeDraft === 'manual' ? '' : 'hidden'}>
+          <div class="tp-row-flex tp-between" style="margin-bottom:0.35rem;flex-wrap:wrap;gap:0.3rem">
+            <strong style="font-size:0.75rem">Baris Waktu Sen–Kam</strong>
+            <div style="display:flex;gap:0.3rem">
+              <button type="button" class="btn btn-sm btn-secondary" id="jd-preset-reg">Preset 06.50–14.05</button>
+              <button type="button" class="btn btn-sm btn-secondary" id="jd-add-rrow">+ Baris</button>
+            </div>
+          </div>
+          <div class="jd-jrow-hd"><span>Mulai</span><span>Selesai</span><span>Jenis</span><span>Label</span><span></span></div>
+          <div id="jd-rrows-box"></div>
+        </div>
       </div>
 
       <div id="jd-panel-jum" style="border-top:1px solid var(--border);padding-top:0.65rem" hidden>
@@ -582,9 +677,65 @@ export async function render(container, ctx) {
       });
     }
 
+    function drawRegRows() {
+      const box = div.querySelector('#jd-rrows-box');
+      if (!box) return;
+      box.innerHTML = draftRegSlots.map((s, i) => `
+        <div class="jd-jrow-edit">
+          <input type="time" value="${esc(s.start)}" data-ri="${i}" data-rf="start" />
+          <input type="time" value="${esc(s.end)}" data-ri="${i}" data-rf="end" />
+          <select data-ri="${i}" data-rf="type">
+            <option value="jp" ${s.type === 'jp' ? 'selected' : ''}>JP</option>
+            <option value="brk" ${s.type === 'brk' ? 'selected' : ''}>Istirahat</option>
+            <option value="kgt" ${s.type === 'kgt' ? 'selected' : ''}>Kegiatan</option>
+          </select>
+          <input type="text" value="${esc(s.label || '')}" placeholder="Keterangan" data-ri="${i}" data-rf="label" />
+          <button type="button" class="tp-icon-btn del" data-rdel="${i}">✕</button>
+        </div>
+      `).join('');
+      box.querySelectorAll('[data-ri]').forEach((inp) => {
+        inp.onchange = () => { draftRegSlots[Number(inp.dataset.ri)][inp.dataset.rf] = inp.value; };
+      });
+      box.querySelectorAll('[data-rdel]').forEach((btn) => {
+        btn.onclick = () => { draftRegSlots.splice(Number(btn.dataset.rdel), 1); drawRegRows(); };
+      });
+    }
+
     drawBrks('#jd-brk-reg', draftReg);
     drawBrks('#jd-brk-jum', draftJum);
+    drawRegRows();
     drawJumRows();
+
+    div.querySelectorAll('#jd-reg-mode-seg [data-regm]').forEach((b) => {
+      b.onclick = () => {
+        regModeDraft = b.dataset.regm;
+        div.querySelectorAll('#jd-reg-mode-seg [data-regm]').forEach((x) => x.classList.toggle('active', x === b));
+        div.querySelector('#jd-reg-auto').hidden = regModeDraft === 'manual';
+        div.querySelector('#jd-reg-manual').hidden = regModeDraft !== 'manual';
+      };
+    });
+    div.querySelector('#jd-add-rrow').onclick = () => {
+      const last = draftRegSlots[draftRegSlots.length - 1];
+      const nextStart = last?.end || '07:00';
+      draftRegSlots.push({ start: nextStart, end: fmtMin(toMin(nextStart) + 40), type: 'jp', label: '' });
+      drawRegRows();
+    };
+    div.querySelector('#jd-preset-reg').onclick = () => {
+      draftRegSlots = [
+        { start: '06:50', end: '07:25', type: 'kgt', label: 'Doa & MBG' },
+        { start: '07:25', end: '08:05', type: 'jp', label: '' },
+        { start: '08:05', end: '08:45', type: 'jp', label: '' },
+        { start: '08:45', end: '09:25', type: 'jp', label: '' },
+        { start: '09:25', end: '10:05', type: 'jp', label: '' },
+        { start: '10:05', end: '10:30', type: 'brk', label: 'Istirahat' },
+        { start: '10:30', end: '11:10', type: 'jp', label: '' },
+        { start: '11:10', end: '11:45', type: 'jp', label: '' },
+        { start: '11:45', end: '12:45', type: 'brk', label: 'Ishoma' },
+        { start: '12:45', end: '13:25', type: 'jp', label: '' },
+        { start: '13:25', end: '14:05', type: 'jp', label: '' },
+      ];
+      drawRegRows();
+    };
 
     div.querySelectorAll('#jd-jf-mode-seg [data-jfm]').forEach((b) => {
       b.onclick = () => {
@@ -631,6 +782,11 @@ export async function render(container, ctx) {
       const nextOv = { ...(cfg.rawOverride || {}) };
       const sabOn = div.querySelector('#jd-sab-on').checked;
       nextOv.Sabtu = sabOn ? { aktif: true } : { aktif: false };
+      if (regModeDraft === 'manual') {
+        nextOv.Reguler = { slots: draftRegSlots.filter((s) => s.start && s.end) };
+      } else {
+        delete nextOv.Reguler;
+      }
       const jumOn = div.querySelector('#jd-jum-on').checked;
       nextOv.Jumat = jumOn ? (
         jfModeDraft === 'manual'
@@ -826,8 +982,23 @@ export async function render(container, ctx) {
         for (let k = 1; k < b.dur; k++) covered.add(`${b.hari}:${b.startJp + k}`);
       });
 
+      const praMeta = getPraJpMeta(regTl, jumInfo, activeDays);
+      const praPaperRow = praMeta.show ? `<tr class="jp-ppre"><td class="jp-ptime"><div style="font-weight:900;font-size:0.62rem">Pra-JP</div><div style="font-size:0.52rem;color:#444">${esc(praMeta.preStart)}–${esc(praMeta.preEnd)}</div></td>${activeDays.map((d) => {
+        if (d === 'Jumat' && cfg.jumatOn) {
+          const jPre = jumInfo.preItems?.length
+            ? jumInfo.preItems.map((pi) => `<div class="jp-jum-pre-p">${esc(pi.nama)} · ${esc(pi.start)}–${esc(pi.end)}</div>`).join('')
+            : '';
+          return `<td>${jPre}</td>`;
+        }
+        const kPre = meta.showKgt ? kegiatanForPraJp(d, praMeta.firstJpStart).map((k) => {
+          const tm = kegiatanTimeLabel(k, cfg);
+          return `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}"><div class="jp-pkgt-nm">${esc(k.nama)}</div>${tm ? `<div class="jp-pkgt-tm">${esc(tm)}</div>` : ''}</div>`;
+        }).join('') : '';
+        return `<td>${kPre}</td>`;
+      }).join('')}</tr>` : '';
       const thead = `<thead><tr><th style="width:68px">${esc(cfg.jpLabel)}</th>${activeDays.map((d) => `<th>${esc(d)}</th>`).join('')}</tr></thead>`;
-      const tbody = regTl.map((row) => {
+      const tbody = praPaperRow + regTl.map((row) => {
+        if (row.kind === 'pre') return '';
         if (row.kind === 'brk') {
           return `<tr class="jp-pbrk"><td colspan="${activeDays.length + 1}">☕ ${esc(row.label)} • ${row.start}–${row.end} (${row.durasi} mnt)</td></tr>`;
         }
@@ -839,9 +1010,7 @@ export async function render(container, ctx) {
           if (covered.has(key)) return '';
           const jumSlot = isJum ? jumInfo.map.get(row.jp) : null;
           const jumBrk = isJum ? jumInfo.breaksAfter.get(row.jp) : null;
-          const jumPreHtml = isJum && row.jp === 1 && jumInfo.preItems?.length
-            ? jumInfo.preItems.map((pi) => `<div class="jp-jum-pre-p">${esc(pi.nama)} · ${esc(pi.start)}–${esc(pi.end)}</div>`).join('')
-            : '';
+          const jumPreHtml = '';
           const renderPKgt = (list) => list.map((k) => {
             const tm = kegiatanTimeLabel(k, cfg);
             return `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}"><div class="jp-pkgt-nm">${esc(k.nama)}</div>${tm ? `<div class="jp-pkgt-tm">${esc(tm)}</div>` : ''}</div>`;
@@ -1337,8 +1506,20 @@ export async function render(container, ctx) {
           : `<span class="jd-pill jum">Jum: ${esc(cfg.jfMulai)} · ${cfg.jfDurasi}m · ${durUnit(cfg.jfJumlah, cfg)}${cfg.jfIstirahat.length ? ` · ☕ ${cfg.jfIstirahat.map((b) => b.setelah_jam).join(',')}` : ''}</span>`)
       : '';
 
+    const praMeta = getPraJpMeta(regTl, jumInfo, activeDays);
+    const praGridRow = praMeta.show ? `<tr class="jd-pre-row"><td class="jd-time-cell"><div class="jd-time-jp">Pra-JP</div><div class="jd-time-range">${esc(praMeta.preStart)}–${esc(praMeta.preEnd)}</div></td>${activeDays.map((d) => {
+      if (d === 'Jumat' && cfg.jumatOn) {
+        const jPre = jumInfo.preItems?.length
+          ? jumInfo.preItems.map((pi) => `<span class="jd-jum-pre">${esc(pi.nama)} · ${esc(pi.start)}–${esc(pi.end)}</span>`).join('')
+          : '';
+        return `<td class="jd-slot is-jum jd-pre-cell">${jPre}</td>`;
+      }
+      const kPre = renderKgtHtml(kegiatanForPraJp(d, praMeta.firstJpStart), cfg);
+      return `<td class="jd-slot jd-pre-cell">${kPre}</td>`;
+    }).join('')}</tr>` : '';
     const thead = `<thead><tr><th>${esc(cfg.jpLabel)}</th>${activeDays.map((d) => `<th class="${d === 'Jumat' && cfg.jumatOn ? 'th-jum' : ''}">${DAY_SHORT[d] || d}</th>`).join('')}</tr></thead>`;
-    const tbody = regTl.map((row) => {
+    const tbody = praGridRow + regTl.map((row) => {
+      if (row.kind === 'pre') return '';
       if (row.kind === 'brk') {
         const hasJum = cfg.jumatOn && activeDays.includes('Jumat');
         return `<tr class="jd-brk-row">
@@ -1389,9 +1570,7 @@ export async function render(container, ctx) {
             </div>
           </td>`;
         }
-        const jumPreHtml = isJum && row.jp === 1 && jumInfo.preItems?.length
-          ? jumInfo.preItems.map((pi) => `<span class="jd-jum-pre">${esc(pi.nama)} · ${pi.start}–${pi.end}</span>`).join('')
-          : '';
+        const jumPreHtml = '';
         return `<td class="jd-slot ${isJum ? 'is-jum' : ''}" data-hari="${d}" data-jp="${row.jp}">
           ${jumPreHtml}
           ${jumSlot ? `<span class="jd-jum-time">${jumSlot.start}–${jumSlot.end}</span>` : ''}
@@ -1406,7 +1585,7 @@ export async function render(container, ctx) {
     container.innerHTML = `
       <div class="card jd-jam-bar">
         <div class="jd-pills">
-          <span class="jd-pill">⏰ ${esc(cfg.mulai)} · ${cfg.durasi}m · ${durUnit(cfg.jumlah, cfg)}</span>
+          <span class="jd-pill">⏰ ${cfg.regMode === 'manual' ? `Manual · ${durUnit(cfg.jumlah, cfg)} (${esc(cfg.regSlots[0]?.start || '')}–${esc(cfg.regSlots[cfg.regSlots.length - 1]?.end || '')})` : `${esc(cfg.mulai)} · ${cfg.durasi}m · ${durUnit(cfg.jumlah, cfg)}`}</span>
           <span class="jd-pill">☕ ${esc(brkRegTxt)}</span>
           ${jumPill}
         </div>

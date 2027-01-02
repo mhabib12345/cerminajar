@@ -595,7 +595,7 @@ export async function loadRoute(routeName) {
   container.innerHTML = `<div class="card"><div class="skeleton" style="width:45%"></div><div class="skeleton" style="width:90%"></div><div class="skeleton" style="width:70%"></div></div>`;
 
   try {
-    const mod = await import(`./pages/${valid}.js?v=20270102c`);
+    const mod = await import(`./pages/${valid}.js?v=20270102d`);
     await mod.render(container, {
       state, api, config: APP_CONFIG, esc, todayStr, toast,
       confirmDialog, openDialog, closeDialog, openPhotoLightbox, getKelasOptions, getMapelOptions, getSemesterOptions, getJenjang, getSemesterJenis, navigate: loadRoute,
