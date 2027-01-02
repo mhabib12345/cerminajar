@@ -1,5 +1,5 @@
 export async function render(container, ctx) {
-  const { api, state, esc, toast, confirmDialog, getMapelOptions, getJenjang, getSemesterJenis } = ctx;
+  const { api, state, esc, toast, confirmDialog, openDialog, closeDialog, getMapelOptions, getJenjang, getSemesterJenis } = ctx;
 
   const mapelOpts = getMapelOptions();
   const filter = {
@@ -708,7 +708,7 @@ export async function render(container, ctx) {
       btn.onclick = (e) => {
         e.stopPropagation();
         const id = btn.dataset.editTp;
-        const item = rows.find((r) => String(r.id_rencana) === String(id));
+        const item = allRows.find((r) => String(r.id_rencana) === String(id));
         if (!item) return;
         const wrap = document.createElement('div');
         wrap.innerHTML = `
@@ -736,8 +736,8 @@ export async function render(container, ctx) {
           try {
             const payload = { ...item, tp: newTp, indikator: newInd };
             const saved = await api.saveRencana(payload);
-            const idx = rows.findIndex((r) => String(r.id_rencana) === String(id));
-            if (idx >= 0) rows[idx] = { ...rows[idx], ...payload, ...(saved || {}) };
+            const idx = allRows.findIndex((r) => String(r.id_rencana) === String(id));
+            if (idx >= 0) allRows[idx] = { ...allRows[idx], ...payload, ...(saved || {}) };
             closeDialog();
             toast('TP diperbarui', 'ok');
             draw();
