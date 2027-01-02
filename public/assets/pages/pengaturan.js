@@ -1,8 +1,7 @@
 export async function render(container, ctx) {
   const { api, state, config, esc, toast, confirmDialog, saveLocalPengaturan, isPengaturanDirty, normalizeTime } = ctx;
-  let [remotePeng, kegiatan, siswa] = await Promise.all([
+  let [remotePeng, siswa] = await Promise.all([
     api.getPengaturan().catch(() => null),
-    api.listKegiatanKustom().catch(() => []),
     api.listSiswa().catch(() => []),
   ]);
   let peng = { ...state.pengaturan };
@@ -29,7 +28,6 @@ export async function render(container, ctx) {
   function draw() {
     container.innerHTML = `
       <div class="chip-row">
-        <button type="button" class="chip ${tab === 'kegiatan' ? 'active' : ''}" data-tab="kegiatan">Kegiatan Kustom</button>
         <button type="button" class="chip ${tab === 'siswa' ? 'active' : ''}" data-tab="siswa">Data Siswa (${siswa.length})</button>
         <button type="button" class="chip ${tab === 'tampilan' ? 'active' : ''}" data-tab="tampilan">Profil, Tampilan &amp; PIN</button>
       </div>
@@ -56,87 +54,7 @@ export async function render(container, ctx) {
 
     const body = container.querySelector('#peng-body');
 
-    if (tab === 'kegiatan') {
-      body.innerHTML = `
-        <div class="card">
-          <h3>Preset Kegiatan Sekolah</h3>
-          <div class="chip-row">
-            <button type="button" class="chip" data-preset="upacara">+ Upacara Senin</button>
-            <button type="button" class="chip" data-preset="literasi">+ Literasi Pagi</button>
-            <button type="button" class="chip" data-preset="jumat_pagi">+ Jumat Pagi</button>
-            <button type="button" class="chip" data-preset="mbg">+ MBG</button>
-            <button type="button" class="chip" data-preset="ishoma">+ Ishoma</button>
-          </div>
-        </div>
-        <form id="kgt-form" class="card">
-          <h3>Tambah Kegiatan Kustom</h3>
-          <div class="grid-2">
-            <div><label>Nama</label><input name="nama" required placeholder="Mis. Senam Pagi / P5" /></div>
-            <div><label>Jenis</label><select name="jenis"><option value="blokir">Blokir (ganti jam)</option><option value="sisipan">Sisipan (baris baru)</option></select></div>
-          </div>
-          <div class="grid-2">
-            <div><label>Hari (pisahkan koma)</label><input name="hari" value="Senin" /></div>
-            <div><label>Mode Waktu</label><select name="waktu_mode" id="kgt-mode"><option value="before_jam">Sebelum jam ke-</option><option value="after_jam">Setelah jam ke-</option><option value="range">Rentang waktu</option></select></div>
-          </div>
-          <div id="kgt-jam-wrap" class="grid-2">
-            <div><label>Jam ke-</label><input type="number" name="jam_ke" value="1" min="1" /></div>
-            <div><label>Durasi (menit)</label><input type="number" name="durasi_menit" value="20" min="5" /></div>
-          </div>
-          <div id="kgt-range-wrap" class="grid-2" hidden>
-            <div><label>Jam Mulai</label><input type="time" name="waktu_mulai" value="07:00" /></div>
-            <div><label>Jam Selesai</label><input type="time" name="waktu_selesai" value="07:45" /></div>
-          </div>
-          <div class="grid-2">
-            <div><label>Warna</label><input type="color" name="warna" value="#e5a93c" /></div>
-            <div><label>Catatan</label><input name="catatan" placeholder="Opsional" /></div>
-          </div>
-          <button type="submit" class="btn btn-primary btn-sm">Simpan Kegiatan</button>
-        </form>
-        <div class="card">
-          <h3>Daftar Kegiatan Kustom</h3>
-          ${kegiatan.map((k) => `<div class="list-item"><div style="border-left:4px solid ${esc(k.warna)};padding-left:0.55rem"><strong>${esc(k.nama)}</strong><div class="muted">${esc(k.hari)} • ${esc(k.jenis)} • ${esc(k.waktu_mode === 'range' ? `${k.waktu_mulai}–${k.waktu_selesai}` : `${k.waktu_mode} Jam ${k.jam_ke} (${k.durasi_menit} mnt)`)}</div></div><button type="button" class="btn btn-sm btn-danger" data-del-kgt="${esc(k.id)}">Hapus</button></div>`).join('') || '<p class="muted">Belum ada kegiatan kustom.</p>'}
-        </div>
-      `;
-      const modeSel = body.querySelector('#kgt-mode');
-      const jamWrap = body.querySelector('#kgt-jam-wrap');
-      const rangeWrap = body.querySelector('#kgt-range-wrap');
-      modeSel.onchange = () => {
-        const isRange = modeSel.value === 'range';
-        jamWrap.hidden = isRange;
-        rangeWrap.hidden = !isRange;
-      };
-
-      body.querySelectorAll('[data-preset]').forEach((b) => {
-        b.onclick = async () => {
-          try {
-            await api.applyPresetKegiatan(b.dataset.preset);
-            kegiatan = await api.listKegiatanKustom();
-            toast('Preset ditambahkan', 'ok');
-            draw();
-          } catch (err) { toast('Gagal menambah preset: ' + err.message, 'err'); }
-        };
-      });
-      body.querySelector('#kgt-form').onsubmit = async (e) => {
-        e.preventDefault();
-        try {
-          await api.saveKegiatanKustom(Object.fromEntries(new FormData(e.target)));
-          kegiatan = await api.listKegiatanKustom();
-          toast('Kegiatan disimpan', 'ok');
-          draw();
-        } catch (err) { toast('Gagal menyimpan kegiatan: ' + err.message, 'err'); }
-      };
-      body.querySelectorAll('[data-del-kgt]').forEach((b) => {
-        b.onclick = async () => {
-          if (!await confirmDialog('Hapus Kegiatan', 'Hapus kegiatan kustom ini?')) return;
-          try {
-            await api.deleteKegiatanKustom(b.dataset.delKgt);
-            kegiatan = await api.listKegiatanKustom();
-            toast('Kegiatan dihapus', 'ok');
-            draw();
-          } catch (err) { toast('Gagal menghapus kegiatan: ' + err.message, 'err'); }
-        };
-      });
-    } else if (tab === 'siswa') {
+    if (tab === 'siswa') {
       body.innerHTML = `
         <div class="card">
           <h3>Import Data Siswa (CSV)</h3>
@@ -160,6 +78,77 @@ export async function render(container, ctx) {
     } else {
       body.innerHTML = `
         <form id="theme-form" class="card">
+          <h3>Biodata Guru &amp; Sekolah (Otomatis untuk Cetak Berkas)</h3>
+          <div class="grid-2">
+            <div>
+              <label>Nama Sekolah</label>
+              <input type="text" name="nama_sekolah" value="${esc(peng.nama_sekolah || '')}" placeholder="Contoh: UPT SMP Negeri 5 Gresik" />
+            </div>
+            <div>
+              <label>Kota (untuk tanggal tanda tangan)</label>
+              <input type="text" name="kota_sekolah" value="${esc(peng.kota_sekolah || '')}" placeholder="Contoh: Gresik" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>Nama Guru (lengkap dengan gelar)</label>
+              <input type="text" name="nama_guru" value="${esc(peng.nama_guru || '')}" placeholder="Contoh: Budi Santoso, S.Pd." />
+            </div>
+            <div>
+              <label>NIP Guru</label>
+              <input type="text" name="nip_guru" value="${esc(peng.nip_guru || '')}" placeholder="Contoh: 19850101 201001 1 001" />
+            </div>
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>Nama Kepala Sekolah</label>
+              <input type="text" name="nama_kepsek" value="${esc(peng.nama_kepsek || '')}" placeholder="Opsional" />
+            </div>
+            <div>
+              <label>NIP Kepala Sekolah</label>
+              <input type="text" name="nip_kepsek" value="${esc(peng.nip_kepsek || '')}" placeholder="Opsional" />
+            </div>
+          </div>
+          <h3>Header / Kop Surat Resmi (Cetak Berkas)</h3>
+          <div class="kop-preview-box" id="kop-live-preview"></div>
+          <div class="kop-upload-row">
+            <label class="btn btn-sm btn-secondary" style="margin:0;cursor:pointer">
+              Upload Logo Kiri (Pemda)
+              <input type="file" id="inp-kop-logo-file" accept="image/*" hidden />
+            </label>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-kop-logo-del" ${peng.kop_logo ? '' : 'hidden'}>Hapus</button>
+            <input type="hidden" name="kop_logo" id="inp-kop-logo" value="${esc(peng.kop_logo || '')}" />
+            <label class="btn btn-sm btn-secondary" style="margin:0;cursor:pointer">
+              Upload Logo Kanan (Sekolah)
+              <input type="file" id="inp-kop-logo-r-file" accept="image/*" hidden />
+            </label>
+            <button type="button" class="btn btn-sm btn-danger" id="btn-kop-logo-r-del" ${peng.kop_logo_kanan ? '' : 'hidden'}>Hapus</button>
+            <input type="hidden" name="kop_logo_kanan" id="inp-kop-logo-r" value="${esc(peng.kop_logo_kanan || '')}" />
+          </div>
+          <div class="grid-2">
+            <div>
+              <label>Baris 1 (Instansi Atas)</label>
+              <input type="text" name="kop_baris1" id="inp-kop-b1" value="${esc(peng.kop_baris1 || '')}" placeholder="PEMERINTAH KABUPATEN GRESIK" />
+            </div>
+            <div>
+              <label>Baris 2 (Dinas / Yayasan)</label>
+              <input type="text" name="kop_baris2" id="inp-kop-b2" value="${esc(peng.kop_baris2 || '')}" placeholder="DINAS PENDIDIKAN" />
+            </div>
+          </div>
+          <label>Alamat, Telp &amp; Kode Pos</label>
+          <input type="text" name="kop_alamat" id="inp-kop-alamat" value="${esc(peng.kop_alamat || '')}" placeholder="Jl. Raya Cerme Kidul 69 ☎ (031) 7990030 ✉ 61171 Cerme-Gresik" />
+          <label>E-mail &amp; Website</label>
+          <input type="text" name="kop_kontak" id="inp-kop-kontak" value="${esc(peng.kop_kontak || '')}" placeholder="e-mail : contoh@sekolah.sch.id, website : www.sekolah.sch.id" />
+          <div class="grid-2">
+            <div>
+              <label>NSS</label>
+              <input type="text" name="kop_nss" id="inp-kop-nss" value="${esc(peng.kop_nss || '')}" placeholder="201050108003" />
+            </div>
+            <div>
+              <label>NPSN</label>
+              <input type="text" name="kop_npsn" id="inp-kop-npsn" value="${esc(peng.kop_npsn || '')}" placeholder="20500496" />
+            </div>
+          </div>
           <h3>Tahun Ajaran &amp; Semester Aktif</h3>
           <div class="grid-2">
             <div>
@@ -249,6 +238,77 @@ export async function render(container, ctx) {
       body.querySelector('#inp-warna-dasar').oninput = previewTheme;
       body.querySelector('#inp-warna-aksen').oninput = previewTheme;
       body.querySelector('#inp-tema-tint').onchange = previewTheme;
+
+      const renderKopPreview = () => {
+        const box = body.querySelector('#kop-live-preview');
+        if (!box) return;
+        const logo = body.querySelector('#inp-kop-logo')?.value || '';
+        const logoR = body.querySelector('#inp-kop-logo-r')?.value || '';
+        const b1 = body.querySelector('#inp-kop-b1')?.value.trim() || 'PEMERINTAH KABUPATEN / KOTA';
+        const b2 = body.querySelector('#inp-kop-b2')?.value.trim() || 'DINAS PENDIDIKAN';
+        const b3 = body.querySelector('input[name="nama_sekolah"]')?.value.trim() || 'NAMA SEKOLAH';
+        const al = body.querySelector('#inp-kop-alamat')?.value.trim() || 'Alamat sekolah • Telp • Kode Pos';
+        const kt = body.querySelector('#inp-kop-kontak')?.value.trim() || '';
+        const nss = body.querySelector('#inp-kop-nss')?.value.trim() || '';
+        const npsn = body.querySelector('#inp-kop-npsn')?.value.trim() || '';
+        const line5 = [nss ? `NSS : ${nss}` : '', npsn ? `NPSN : ${npsn}` : ''].filter(Boolean).join('        ');
+        box.innerHTML = `<div class="kop-inner">
+          <div class="kop-logo-slot">${logo ? `<img src="${esc(logo)}" alt="Logo kiri" />` : `<div class="kop-logo-empty">Kiri</div>`}</div>
+          <div class="kop-text">
+            <div class="kop-l1">${esc(b1)}</div>
+            <div class="kop-l2">${esc(b2)}</div>
+            <div class="kop-l3">${esc(b3)}</div>
+            <div class="kop-l4">${esc(al)}${kt ? `<br/>${esc(kt)}` : ''}</div>
+            ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+          </div>
+          <div class="kop-logo-slot">${logoR ? `<img src="${esc(logoR)}" alt="Logo kanan" />` : `<div class="kop-logo-empty">Kanan</div>`}</div>
+        </div>`;
+      };
+      renderKopPreview();
+      ['#inp-kop-b1', '#inp-kop-b2', 'input[name="nama_sekolah"]', '#inp-kop-alamat', '#inp-kop-kontak', '#inp-kop-nss', '#inp-kop-npsn'].forEach((sel) => {
+        const el = body.querySelector(sel);
+        if (el) el.addEventListener('input', renderKopPreview);
+      });
+      const bindLogoSlot = (fileSel, hiddenSel, delSel, label) => {
+        const fEl = body.querySelector(fileSel);
+        const hEl = body.querySelector(hiddenSel);
+        const dEl = body.querySelector(delSel);
+        if (fEl && hEl) {
+          fEl.onchange = () => {
+            const file = fEl.files?.[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = () => {
+              const img = new Image();
+              img.onload = () => {
+                const max = 180;
+                const scale = Math.min(1, max / Math.max(img.width, img.height));
+                const cv = document.createElement('canvas');
+                cv.width = Math.max(1, Math.round(img.width * scale));
+                cv.height = Math.max(1, Math.round(img.height * scale));
+                cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height);
+                const dataUrl = cv.toDataURL('image/png');
+                hEl.value = dataUrl.length > 45000 ? cv.toDataURL('image/jpeg', 0.82) : dataUrl;
+                if (dEl) dEl.hidden = false;
+                renderKopPreview();
+                toast(`${label} dimuat (klik Simpan untuk menyimpan)`, 'ok');
+              };
+              img.src = reader.result;
+            };
+            reader.readAsDataURL(file);
+          };
+        }
+        if (dEl && hEl) {
+          dEl.onclick = () => {
+            hEl.value = '';
+            if (fEl) fEl.value = '';
+            dEl.hidden = true;
+            renderKopPreview();
+          };
+        }
+      };
+      bindLogoSlot('#inp-kop-logo-file', '#inp-kop-logo', '#btn-kop-logo-del', 'Logo kiri');
+      bindLogoSlot('#inp-kop-logo-r-file', '#inp-kop-logo-r', '#btn-kop-logo-r-del', 'Logo kanan');
 
       body.querySelector('#theme-form').onsubmit = async (e) => {
         e.preventDefault();

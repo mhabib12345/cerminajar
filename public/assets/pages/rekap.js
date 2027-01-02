@@ -63,6 +63,66 @@ export async function render(container, ctx) {
     }
   }
 
+  let useKopPrint = (() => {
+    try {
+      const v = localStorage.getItem('ca_print_use_kop');
+      return v === null ? true : v === 'true';
+    } catch { return true; }
+  })();
+  const setUseKopPrint = (val) => {
+    useKopPrint = Boolean(val);
+    try { localStorage.setItem('ca_print_use_kop', String(useKopPrint)); } catch {}
+  };
+
+  function buildPrintHeaderHtml(docTitle, docSub = '') {
+    const p = state.pengaturan || {};
+    const school = String(p.nama_sekolah || '').trim() || 'UPT SMP NEGERI';
+    const line5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
+    return `
+      <div class="ca-print-only ${useKopPrint ? 'is-on' : ''}">
+        <div class="kop-inner">
+          ${p.kop_logo ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo)}" alt="Logo kiri" /></div>` : (p.kop_logo_kanan ? `<div class="kop-logo-slot"></div>` : '')}
+          <div class="kop-text">
+            ${p.kop_baris1 ? `<div class="kop-l1">${esc(p.kop_baris1)}</div>` : ''}
+            ${p.kop_baris2 ? `<div class="kop-l2">${esc(p.kop_baris2)}</div>` : ''}
+            <div class="kop-l3">${esc(school)}</div>
+            ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
+            ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+          </div>
+          ${p.kop_logo_kanan ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo_kanan)}" alt="Logo kanan" /></div>` : (p.kop_logo ? `<div class="kop-logo-slot"></div>` : '')}
+        </div>
+        <div style="text-align:center;margin-top:8px">
+          <div style="font-size:1.05rem;font-weight:900;text-transform:uppercase">${esc(docTitle)}</div>
+          ${docSub ? `<div style="font-size:0.78rem;color:#333">${esc(docSub)}</div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  function buildPrintSignHtml() {
+    const p = state.pengaturan || {};
+    const kota = String(p.kota_sekolah || '').trim() || 'Gresik';
+    const tgl = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    return `
+      <div class="ca-print-only is-on" style="margin-top:18px">
+        <div class="jp-psign">
+          <div class="jp-psign-box">
+            <div>Mengetahui,<br/>Kepala Sekolah</div>
+            <div class="jp-psign-space"></div>
+            <div class="jp-psign-name">${esc(p.nama_kepsek || '') || '________________________'}</div>
+            <div class="jp-psign-nip">NIP. ${esc(p.nip_kepsek || '') || '_____________________'}</div>
+          </div>
+          <div class="jp-psign-box">
+            <div>${esc(kota)}, ${esc(tgl)}<br/>Guru Mata Pelajaran</div>
+            <div class="jp-psign-space"></div>
+            <div class="jp-psign-name">${esc(p.nama_guru || '') || 'Guru Mata Pelajaran'}</div>
+            <div class="jp-psign-nip">NIP. ${esc(p.nip_guru || '') || '_____________________'}</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   function renderTabsHeader(extraHtml = '') {
     return `
       <div class="rk-tab-row no-print">
@@ -106,11 +166,13 @@ export async function render(container, ctx) {
     });
 
     container.innerHTML = `
+      ${buildPrintHeaderHtml('Rekap Jurnal & Capaian TP', `Semester ${state.semester}${f.kelas ? ' • Kelas ' + f.kelas : ''}${f.mapel ? ' • ' + f.mapel : ''}`)}
       ${renderTabsHeader()}
       <div class="card no-print">
         <div class="card-header">
           <h3>Filter Rekap &amp; Ekspor</h3>
-          <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+          <div style="display:flex;gap:0.45rem;flex-wrap:wrap;align-items:center">
+            <label class="rk-toggle-lbl"><input type="checkbox" id="rk-chk-kop" ${useKopPrint ? 'checked' : ''} /> Kop Surat</label>
             <button type="button" class="btn btn-sm btn-secondary" id="exp-jurnal">Export CSV Jurnal (;)</button>
             <button type="button" class="btn btn-sm btn-secondary" id="exp-tp">Export CSV TP (;)</button>
             <button type="button" class="btn btn-sm btn-accent" id="exp-pdf">Cetak PDF</button>
@@ -149,9 +211,12 @@ export async function render(container, ctx) {
           </table>
         </div>
       </div>
+      ${buildPrintSignHtml()}
     `;
 
     bindTabs();
+    const rkKop = container.querySelector('#rk-chk-kop');
+    if (rkKop) rkKop.onchange = (e) => { setUseKopPrint(e.target.checked); container.querySelector('.ca-print-only')?.classList.toggle('is-on', useKopPrint); };
     container.querySelector('#rk-kelas').onchange = (e) => { f.kelas = e.target.value; draw(); };
     container.querySelector('#rk-mapel').onchange = (e) => { f.mapel = e.target.value; draw(); };
     container.querySelector('#rk-from').onchange = (e) => { f.from = e.target.value; draw(); };
@@ -512,6 +577,7 @@ export async function render(container, ctx) {
     }
 
     container.innerHTML = `
+      ${buildPrintHeaderHtml(`Rekap Kehadiran Siswa — Kelas ${data.kelas}`, `${absState.bulan === 'all' ? 'Semester ' + state.semester : formatMonthLabel(absState.bulan)} • ${schedLabel}`)}
       ${renderTabsHeader(`<span class="rk-sched-pill">📅 ${esc(schedLabel)}</span>`)}
 
       <div class="card no-print">
@@ -531,8 +597,10 @@ export async function render(container, ctx) {
             <label for="abs-q">Cari Siswa</label>
             <input type="search" id="abs-q" value="${esc(absState.q)}" placeholder="Nama / NIS..." />
           </div>
-          <div style="display:flex;gap:0.35rem;flex-wrap:wrap">
-            <button type="button" class="btn btn-sm btn-secondary" id="abs-exp-csv">Export CSV (;)</button>
+          <div style="display:flex;gap:0.35rem;flex-wrap:wrap;align-items:center">
+            <label class="rk-toggle-lbl"><input type="checkbox" id="abs-chk-kop" ${useKopPrint ? 'checked' : ''} /> Kop Surat</label>
+            <button type="button" class="btn btn-sm btn-secondary" id="abs-exp-csv">CSV (;)</button>
+            <button type="button" class="btn btn-sm btn-accent" id="abs-exp-pdf">Cetak PDF</button>
           </div>
         </div>
         <div class="rk-pill-bar">
@@ -565,9 +633,14 @@ export async function render(container, ctx) {
         </div>
         ${bodyHtml}
       </div>
+      ${buildPrintSignHtml()}
     `;
 
     bindTabs();
+    const absKop = container.querySelector('#abs-chk-kop');
+    if (absKop) absKop.onchange = (e) => { setUseKopPrint(e.target.checked); container.querySelector('.ca-print-only')?.classList.toggle('is-on', useKopPrint); };
+    const absPdf = container.querySelector('#abs-exp-pdf');
+    if (absPdf) absPdf.onclick = () => window.print();
     container.querySelector('#abs-kelas').onchange = (e) => { absState.kelas = e.target.value; drawKehadiran(); };
     container.querySelector('#abs-bulan').onchange = (e) => { absState.bulan = e.target.value; drawKehadiran(); };
     container.querySelector('#abs-q').oninput = (e) => {

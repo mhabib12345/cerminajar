@@ -18,7 +18,11 @@ export async function render(container, ctx) {
     { bg: '#1a3333', bd: '#3e7d7d', fg: '#9ee6e6' },
   ];
 
-  let jadwal = await api.listJadwal().catch(() => []);
+  let [jadwal, kegiatan] = await Promise.all([
+    api.listJadwal().catch(() => []),
+    api.listKegiatanKustom().catch(() => []),
+  ]);
+  kegiatan = Array.isArray(kegiatan) ? kegiatan : [];
   let blockDur = 2;
   let activeMapel = state.pengaturan?.mapel_default || getMapelOptions()[0] || 'Matematika';
   if (!getMapelOptions().includes(activeMapel)) activeMapel = getMapelOptions()[0] || 'Matematika';
@@ -120,6 +124,204 @@ export async function render(container, ctx) {
     const idx = Math.max(0, opts.indexOf(kelas));
     const c = (isDark ? DARK_PAL : LIGHT_PAL)[idx % LIGHT_PAL.length];
     return `--c-bg:${c.bg};--c-bd:${c.bd};--c-fg:${c.fg}`;
+  }
+
+  function kegiatanForSlot(hari, jp, slotStart, slotEnd) {
+    const hNorm = String(hari || '').trim().toLowerCase();
+    return kegiatan.filter((k) => {
+      if (String(k.tampil_di_grid) === 'false' || k.tampil_di_grid === false) return false;
+      const days = String(k.hari || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean);
+      if (!days.includes(hNorm)) return false;
+      if (k.waktu_mode === 'range') {
+        if (!slotStart || !slotEnd || !k.waktu_mulai || !k.waktu_selesai) return false;
+        return toMin(k.waktu_mulai) < toMin(slotEnd) && toMin(k.waktu_selesai) > toMin(slotStart);
+      }
+      return Number(k.jam_ke) === Number(jp);
+    });
+  }
+
+  function kegiatanTimeLabel(k, cfg) {
+    if (k.waktu_mode === 'range') return `${String(k.waktu_mulai || '').slice(0, 5)}–${String(k.waktu_selesai || '').slice(0, 5)}`;
+    const pre = k.waktu_mode === 'before_jam' ? 'Sblm' : 'Ssdh';
+    return `${pre} ${jpName(Number(k.jam_ke) || 1, cfg)} · ${Number(k.durasi_menit) || 0}m`;
+  }
+
+  function renderKgtHtml(list, cfg) {
+    return list.map((k) => {
+      const sis = k.jenis === 'sisipan';
+      const meta = kegiatanTimeLabel(k, cfg);
+      return `<div class="jd-kgt-block ${sis ? 'is-sisipan' : ''}" style="--kgt-c:${esc(k.warna || '#d9822b')}" data-kgt-id="${esc(k.id)}" title="${esc(k.nama)} (${esc(meta)})">
+        <span class="jd-kgt-name">${esc(k.nama)}</span>
+        <span class="jd-kgt-meta">${esc(meta)}</span>
+      </div>`;
+    }).join('');
+  }
+
+  function openKegiatanDetail(k, cfg) {
+    const div = document.createElement('div');
+    div.innerHTML = `
+      <p style="font-size:0.86rem;margin-bottom:0.85rem">
+        <strong style="border-left:4px solid ${esc(k.warna || '#d9822b')};padding-left:0.5rem">${esc(k.nama)}</strong><br/>
+        <span class="muted">${esc(k.hari)} • ${esc(k.jenis === 'blokir' ? 'Blokir jam' : 'Sisipan')} • ${esc(kegiatanTimeLabel(k, cfg))}</span>
+        ${k.catatan ? `<br/><span style="font-size:0.8rem">${esc(k.catatan)}</span>` : ''}
+      </p>
+      <div class="dialog-actions" style="flex-wrap:wrap">
+        <button type="button" class="btn btn-sm btn-secondary" id="jd-kgt-edit">Edit</button>
+        <button type="button" class="btn btn-sm btn-danger" id="jd-kgt-del">Hapus</button>
+      </div>
+    `;
+    div.querySelector('#jd-kgt-edit').onclick = () => {
+      closeDialog();
+      openKegiatanDialog(k);
+    };
+    div.querySelector('#jd-kgt-del').onclick = async () => {
+      if (!await confirmDialog('Hapus Kegiatan?', `${k.nama} akan dihapus dari jadwal.`)) return;
+      try {
+        await api.deleteKegiatanKustom(k.id);
+        kegiatan = await api.listKegiatanKustom().catch(() => []);
+        closeDialog();
+        toast('Kegiatan dihapus', 'ok');
+        draw();
+      } catch (err) { toast('Gagal menghapus: ' + err.message, 'err'); }
+    };
+    openDialog('Detail Kegiatan', div);
+  }
+
+  function openKegiatanDialog(editItem = null) {
+    const cfg = getJamCfg();
+    const selDays = editItem
+      ? String(editItem.hari || '').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean)
+      : ['senin'];
+    const isRangeInit = editItem?.waktu_mode === 'range';
+    const hariList = config.HARI_LIST || ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+
+    const div = document.createElement('div');
+    div.innerHTML = `
+      <div style="margin-bottom:0.65rem">
+        <div style="font-size:0.7rem;font-weight:800;color:var(--muted);text-transform:uppercase;margin-bottom:0.35rem">Preset Cepat</div>
+        <div class="chip-row" style="margin-bottom:0">
+          <button type="button" class="chip" data-preset="upacara">+ Upacara</button>
+          <button type="button" class="chip" data-preset="literasi">+ Literasi</button>
+          <button type="button" class="chip" data-preset="jumat_pagi">+ Jumat Pagi</button>
+          <button type="button" class="chip" data-preset="mbg">+ MBG</button>
+          <button type="button" class="chip" data-preset="ishoma">+ Ishoma</button>
+        </div>
+      </div>
+
+      <form id="jd-kgt-form" style="border-top:1px solid var(--border);padding-top:0.65rem">
+        <div class="grid-2">
+          <div><label>Nama</label><input name="nama" required value="${esc(editItem?.nama || '')}" placeholder="Mis. Senam Pagi / P5" /></div>
+          <div><label>Jenis</label><select name="jenis"><option value="blokir" ${editItem?.jenis !== 'sisipan' ? 'selected' : ''}>Blokir (ganti jam)</option><option value="sisipan" ${editItem?.jenis === 'sisipan' ? 'selected' : ''}>Sisipan</option></select></div>
+        </div>
+        <label>Hari</label>
+        <div class="kgt-hari-grid">
+          ${hariList.map((h) => `
+            <label class="kgt-hari-pill">
+              <input type="checkbox" name="hari_cb" value="${esc(h)}" ${selDays.includes(h.toLowerCase()) ? 'checked' : ''} />
+              <span>${esc(h.slice(0, 3))}</span>
+            </label>
+          `).join('')}
+        </div>
+        <label>Mode Waktu</label>
+        <select name="waktu_mode" id="jd-kgt-mode">
+          <option value="before_jam" ${!editItem || editItem.waktu_mode === 'before_jam' ? 'selected' : ''}>Sebelum jam ke-</option>
+          <option value="after_jam" ${editItem?.waktu_mode === 'after_jam' ? 'selected' : ''}>Setelah jam ke-</option>
+          <option value="range" ${isRangeInit ? 'selected' : ''}>Rentang waktu</option>
+        </select>
+        <div id="jd-kgt-jam-wrap" class="grid-2" ${isRangeInit ? 'hidden' : ''}>
+          <div><label>Jam ke-</label><input type="number" name="jam_ke" value="${esc(editItem?.jam_ke || 1)}" min="1" /></div>
+          <div><label>Durasi (menit)</label><input type="number" name="durasi_menit" value="${esc(editItem?.durasi_menit || 20)}" min="5" /></div>
+        </div>
+        <div id="jd-kgt-range-wrap" class="grid-2" ${isRangeInit ? '' : 'hidden'}>
+          <div><label>Jam Mulai</label><input type="time" name="waktu_mulai" value="${esc(editItem?.waktu_mulai || '07:00')}" /></div>
+          <div><label>Jam Selesai</label><input type="time" name="waktu_selesai" value="${esc(editItem?.waktu_selesai || '07:45')}" /></div>
+        </div>
+        <div class="grid-2">
+          <div><label>Warna</label><input type="color" name="warna" value="${esc(editItem?.warna || '#e5a93c')}" /></div>
+          <div><label>Catatan</label><input name="catatan" value="${esc(editItem?.catatan || '')}" placeholder="Opsional" /></div>
+        </div>
+        <div style="display:flex;gap:0.4rem;flex-wrap:wrap">
+          <button type="submit" class="btn btn-primary btn-sm">${editItem ? 'Perbarui Kegiatan' : 'Simpan Kegiatan'}</button>
+          ${editItem ? `<button type="button" class="btn btn-secondary btn-sm" id="jd-kgt-reset">Batal Edit</button>` : ''}
+        </div>
+      </form>
+
+      <div style="border-top:1px solid var(--border);margin-top:0.85rem;padding-top:0.65rem">
+        <div style="font-size:0.7rem;font-weight:800;color:var(--muted);text-transform:uppercase;margin-bottom:0.4rem">Daftar Kegiatan (${kegiatan.length})</div>
+        ${kegiatan.map((k) => `
+          <div class="list-item" style="padding:0.45rem 0">
+            <div style="border-left:4px solid ${esc(k.warna || '#d9822b')};padding-left:0.5rem;min-width:0">
+              <strong style="font-size:0.82rem">${esc(k.nama)}</strong>
+              <div class="muted" style="font-size:0.72rem">${esc(k.hari)} • ${esc(k.jenis)} • ${esc(kegiatanTimeLabel(k, cfg))}</div>
+            </div>
+            <div style="display:flex;gap:0.3rem;flex:none">
+              <button type="button" class="btn btn-sm btn-secondary" data-edit-kgt="${esc(k.id)}">Edit</button>
+              <button type="button" class="btn btn-sm btn-danger" data-del-kgt="${esc(k.id)}">Hapus</button>
+            </div>
+          </div>
+        `).join('') || '<p class="muted" style="font-size:0.8rem">Belum ada kegiatan kustom.</p>'}
+      </div>
+    `;
+
+    const modeSel = div.querySelector('#jd-kgt-mode');
+    modeSel.onchange = () => {
+      const isRange = modeSel.value === 'range';
+      div.querySelector('#jd-kgt-jam-wrap').hidden = isRange;
+      div.querySelector('#jd-kgt-range-wrap').hidden = !isRange;
+    };
+    const resetBtn = div.querySelector('#jd-kgt-reset');
+    if (resetBtn) resetBtn.onclick = () => { closeDialog(); openKegiatanDialog(null); };
+
+    div.querySelectorAll('[data-preset]').forEach((b) => {
+      b.onclick = async () => {
+        try {
+          await api.applyPresetKegiatan(b.dataset.preset);
+          kegiatan = await api.listKegiatanKustom().catch(() => []);
+          toast('Preset ditambahkan', 'ok');
+          closeDialog();
+          draw();
+          openKegiatanDialog(null);
+        } catch (err) { toast('Gagal menambah preset: ' + err.message, 'err'); }
+      };
+    });
+    div.querySelector('#jd-kgt-form').onsubmit = async (e) => {
+      e.preventDefault();
+      const hariDipilih = Array.from(e.target.querySelectorAll('input[name="hari_cb"]:checked')).map((el) => el.value);
+      if (!hariDipilih.length) { toast('Pilih minimal 1 hari', 'err'); return; }
+      const payload = Object.fromEntries(new FormData(e.target));
+      delete payload.hari_cb;
+      payload.hari = hariDipilih.join(',');
+      if (editItem?.id) payload.id = editItem.id;
+      try {
+        await api.saveKegiatanKustom(payload);
+        kegiatan = await api.listKegiatanKustom().catch(() => []);
+        toast(editItem ? 'Kegiatan diperbarui' : 'Kegiatan disimpan', 'ok');
+        closeDialog();
+        draw();
+        openKegiatanDialog(null);
+      } catch (err) { toast('Gagal menyimpan: ' + err.message, 'err'); }
+    };
+    div.querySelectorAll('[data-edit-kgt]').forEach((b) => {
+      b.onclick = () => {
+        const item = kegiatan.find((x) => String(x.id) === b.dataset.editKgt);
+        if (item) { closeDialog(); openKegiatanDialog(item); }
+      };
+    });
+    div.querySelectorAll('[data-del-kgt]').forEach((b) => {
+      b.onclick = async () => {
+        if (!await confirmDialog('Hapus Kegiatan?', 'Hapus kegiatan kustom ini dari jadwal?')) return;
+        try {
+          await api.deleteKegiatanKustom(b.dataset.delKgt);
+          kegiatan = await api.listKegiatanKustom().catch(() => []);
+          toast('Kegiatan dihapus', 'ok');
+          closeDialog();
+          draw();
+          openKegiatanDialog(null);
+        } catch (err) { toast('Gagal menghapus: ' + err.message, 'err'); }
+      };
+    });
+
+    openDialog(editItem ? 'Edit Kegiatan Kustom' : 'Kegiatan Kustom', div);
   }
 
   // Kelompokkan slot berurutan dengan kelas+mapel yang sama menjadi 1 balok multi-JP
@@ -465,6 +667,460 @@ export async function render(container, ctx) {
     toast('File .ICS diunduh', 'ok');
   }
 
+  function openPrintDialog() {
+    const cfg = getJamCfg();
+    const activeDays = config.HARI_LIST.filter((d) => d !== 'Sabtu' || cfg.sabtuOn);
+    const regTl = computeRegTimeline(cfg);
+    const jumInfo = computeJumSlots(cfg);
+    const blocks = buildBlocks(activeDays, cfg);
+    const kelasOpts = Array.from(new Set([...blocks.map((b) => b.kelas), ...getKelasOptions()])).filter(Boolean);
+    const PAT_LABELS = ['Diagonal /', 'Diagonal \\', 'Horizontal ─', 'Titik •', 'Vertikal │', 'Silang ┼'];
+
+    let savedMeta = {};
+    try { savedMeta = JSON.parse(localStorage.getItem('ca_print_jadwal_meta') || '{}'); } catch {}
+    const p = state.pengaturan || {};
+    const kota = String(p.kota_sekolah || '').trim() || 'Gresik';
+    const todayId = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    const meta = {
+      orient: savedMeta.orient === 'portrait' ? 'portrait' : 'landscape',
+      colorMode: savedMeta.colorMode === 'grayscale' ? 'grayscale' : 'color',
+      school: String(p.nama_sekolah || '').trim() || savedMeta.school || 'Sekolah',
+      teacher: String(p.nama_guru || '').trim() || savedMeta.teacher || 'Guru Mata Pelajaran',
+      teacherNip: String(p.nip_guru || '').trim() || savedMeta.teacherNip || '',
+      principal: String(p.nama_kepsek || '').trim() || savedMeta.principal || '',
+      principalNip: String(p.nip_kepsek || '').trim() || savedMeta.principalNip || '',
+      cityDate: `${kota}, ${todayId}`,
+      showKgt: savedMeta.showKgt !== false,
+      showLegend: savedMeta.showLegend !== false,
+      showSign: savedMeta.showSign !== false,
+      useKop: savedMeta.useKop !== false && Boolean(p.kop_baris1 || p.kop_baris2 || p.kop_logo || p.kop_logo_kanan || p.kop_alamat || p.kop_nss || p.kop_npsn),
+    };
+    const persistMeta = () => {
+      try { localStorage.setItem('ca_print_jadwal_meta', JSON.stringify(meta)); } catch {}
+    };
+
+    const colorForKelas = (kelas) => {
+      const idx = Math.max(0, kelasOpts.indexOf(kelas));
+      const c = LIGHT_PAL[idx % LIGHT_PAL.length];
+      return { ...c, pat: idx % 6, patLabel: PAT_LABELS[idx % 6] };
+    };
+
+    const buildPaperHtml = () => {
+      const totalJp = jadwal.length;
+      const startMap = new Map();
+      const covered = new Set();
+      blocks.forEach((b) => {
+        startMap.set(`${b.hari}:${b.startJp}`, b);
+        for (let k = 1; k < b.dur; k++) covered.add(`${b.hari}:${b.startJp + k}`);
+      });
+
+      const thead = `<thead><tr><th style="width:68px">${esc(cfg.jpLabel)}</th>${activeDays.map((d) => `<th>${esc(d)}</th>`).join('')}</tr></thead>`;
+      const tbody = regTl.map((row) => {
+        if (row.kind === 'brk') {
+          return `<tr class="jp-pbrk"><td colspan="${activeDays.length + 1}">☕ ${esc(row.label)} • ${row.start}–${row.end} (${row.durasi} mnt)</td></tr>`;
+        }
+        const cells = activeDays.map((d) => {
+          const isJum = d === 'Jumat' && cfg.jumatOn;
+          const maxJp = getDayMaxJp(d, cfg);
+          if (row.jp > maxJp) return `<td class="jp-poff"></td>`;
+          const key = `${d}:${row.jp}`;
+          if (covered.has(key)) return '';
+          const jumSlot = isJum ? jumInfo.map.get(row.jp) : null;
+          const slotStart = jumSlot ? jumSlot.start : row.start;
+          const slotEnd = jumSlot ? jumSlot.end : row.end;
+          const b = startMap.get(key);
+          if (b) {
+            const span = Math.min(b.dur, maxJp - b.startJp + 1);
+            const seenK = new Set();
+            const kgtList = [];
+            if (meta.showKgt) {
+              for (let off = 0; off < span; off++) {
+                const subJp = row.jp + off;
+                const subSlot = isJum ? jumInfo.map.get(subJp) : regTl.find((t) => t.kind === 'jp' && t.jp === subJp);
+                kegiatanForSlot(d, subJp, subSlot?.start || slotStart, subSlot?.end || slotEnd).forEach((k) => {
+                  if (!seenK.has(k.id)) { seenK.add(k.id); kgtList.push(k); }
+                });
+              }
+            }
+            const kHtml = kgtList.map((k) => `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}">${esc(k.nama)}</div>`).join('');
+            const c = colorForKelas(b.kelas);
+            const patCls = meta.colorMode === 'grayscale' ? `jp-pat-${c.pat}` : '';
+            const jumEnd = isJum ? jumInfo.map.get(row.jp + span - 1) : null;
+            const dTxt = isJum && jumSlot ? `${jumSlot.start}–${(jumEnd || jumSlot).end}` : durUnit(b.dur, cfg);
+            return `<td rowspan="${span}">${kHtml}<div class="jp-pblk ${patCls}" style="--c-bg:${c.bg};--c-bd:${c.bd};--c-fg:${c.fg}"><div class="jp-plbl"><span class="jp-pklas">${esc(b.kelas)}</span><span class="jp-pmapel">${esc(b.mapel)}</span><span style="font-size:0.52rem;opacity:0.78">${esc(dTxt)}</span></div></div></td>`;
+          }
+          const kHtml = meta.showKgt
+            ? kegiatanForSlot(d, row.jp, slotStart, slotEnd).map((k) => `<div class="jp-pkgt" style="--k-c:${meta.colorMode === 'grayscale' ? '#111' : esc(k.warna || '#d9822b')}">${esc(k.nama)}</div>`).join('')
+            : '';
+          return `<td>${jumSlot ? `<div style="font-size:0.5rem;color:#555;text-align:right">${jumSlot.start}–${jumSlot.end}</div>` : ''}${kHtml}</td>`;
+        }).join('');
+        return `<tr><td class="jp-ptime"><div style="font-weight:900;font-size:0.66rem">${esc(jpName(row.jp, cfg))}</div><div style="font-size:0.56rem;color:#444">${row.start}–${row.end}</div></td>${cells}</tr>`;
+      }).join('');
+
+      const usedKelas = Array.from(new Set(blocks.map((b) => b.kelas)));
+      const legHtml = meta.showLegend && usedKelas.length
+        ? `<div class="jp-pleg"><span>Legenda:</span>${usedKelas.map((k) => {
+            const c = colorForKelas(k);
+            return `<span><span class="jp-psw ${meta.colorMode === 'grayscale' ? `jp-pat-${c.pat}` : ''}" style="--c-bg:${c.bg};--c-bd:${c.bd}"></span>${esc(k)}${meta.colorMode === 'grayscale' ? ` (${c.patLabel})` : ''}</span>`;
+          }).join('')}</div>`
+        : '';
+
+      const signHtml = meta.showSign
+        ? `<div class="jp-psign">
+            <div class="jp-psign-box">
+              <div>Mengetahui,<br/>Kepala Sekolah</div>
+              <div class="jp-psign-space"></div>
+              <div class="jp-psign-name">${esc(meta.principal) || '________________________'}</div>
+              <div class="jp-psign-nip">NIP. ${esc(meta.principalNip) || '_____________________'}</div>
+            </div>
+            <div class="jp-psign-box">
+              <div>${esc(meta.cityDate)}<br/>Guru Mata Pelajaran</div>
+              <div class="jp-psign-space"></div>
+              <div class="jp-psign-name">${esc(meta.teacher)}</div>
+              <div class="jp-psign-nip">NIP. ${esc(meta.teacherNip) || '_____________________'}</div>
+            </div>
+          </div>`
+        : '';
+
+      const line5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
+      const kopHtml = meta.useKop
+        ? `<div class="kop-inner" style="font-family:'Times New Roman',Times,Georgia,serif;margin-bottom:4px">
+            ${p.kop_logo ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo)}" alt="Logo kiri" /></div>` : (p.kop_logo_kanan ? `<div class="kop-logo-slot"></div>` : '')}
+            <div class="kop-text">
+              ${p.kop_baris1 ? `<div class="kop-l1">${esc(p.kop_baris1)}</div>` : ''}
+              ${p.kop_baris2 ? `<div class="kop-l2">${esc(p.kop_baris2)}</div>` : ''}
+              <div class="kop-l3">${esc(meta.school)}</div>
+              ${(p.kop_alamat || p.kop_kontak) ? `<div class="kop-l4">${esc(p.kop_alamat || '')}${p.kop_kontak ? `<br/>${esc(p.kop_kontak)}` : ''}</div>` : ''}
+              ${line5 ? `<div class="kop-l5">${esc(line5)}</div>` : ''}
+            </div>
+            ${p.kop_logo_kanan ? `<div class="kop-logo-slot"><img src="${esc(p.kop_logo_kanan)}" alt="Logo kanan" /></div>` : (p.kop_logo ? `<div class="kop-logo-slot"></div>` : '')}
+          </div>
+          <div style="text-align:center;margin:2px 0 4px">
+            <div class="jp-ptitle" style="font-size:0.92rem">JADWAL MENGAJAR</div>
+            <div style="font-size:0.62rem;color:#333">Semester: <strong>${esc(state.semester)}</strong> • ${esc(meta.teacher)} • <strong>${esc(durUnit(totalJp, cfg))}/minggu</strong></div>
+          </div>`
+        : `<div class="jp-phead">
+            <div><div class="jp-pschool">${esc(meta.school)}</div><div class="jp-ptitle">JADWAL MENGAJAR</div></div>
+            <div class="jp-pmeta"><div>Semester: <strong>${esc(state.semester)}</strong></div><div>${esc(meta.teacher)} • <strong>${esc(durUnit(totalJp, cfg))}/minggu</strong></div></div>
+          </div>`;
+
+      return `<div class="jp-paper ${meta.orient} ${meta.colorMode}">
+        ${kopHtml}
+        <table class="jp-ptbl">${thead}<tbody>${tbody}</tbody></table>
+        ${legHtml}${signHtml}
+      </div>`;
+    };
+
+    const makeCanvasPattern = (c2d, patIdx) => {
+      const pc = document.createElement('canvas');
+      pc.width = 16; pc.height = 16;
+      const p = pc.getContext('2d');
+      p.fillStyle = '#fff'; p.fillRect(0, 0, 16, 16);
+      p.strokeStyle = '#b0b0b0'; p.fillStyle = '#888'; p.lineWidth = 2;
+      if (patIdx === 0) { p.beginPath(); p.moveTo(-4, 16); p.lineTo(16, -4); p.moveTo(4, 24); p.lineTo(24, 4); p.stroke(); }
+      else if (patIdx === 1) { p.beginPath(); p.moveTo(-4, 0); p.lineTo(16, 20); p.moveTo(4, -8); p.lineTo(24, 12); p.stroke(); }
+      else if (patIdx === 2) { p.beginPath(); p.moveTo(0, 4); p.lineTo(16, 4); p.moveTo(0, 12); p.lineTo(16, 12); p.stroke(); }
+      else if (patIdx === 3) { p.beginPath(); p.arc(4, 4, 2, 0, Math.PI * 2); p.arc(12, 12, 2, 0, Math.PI * 2); p.fill(); }
+      else if (patIdx === 4) { p.beginPath(); p.moveTo(4, 0); p.lineTo(4, 16); p.moveTo(12, 0); p.lineTo(12, 16); p.stroke(); }
+      else { p.lineWidth = 1.5; p.beginPath(); p.moveTo(0, 16); p.lineTo(16, 0); p.moveTo(0, 0); p.lineTo(16, 16); p.stroke(); }
+      return c2d.createPattern(pc, 'repeat');
+    };
+
+    const loadImgSafe = (src) => new Promise((resolve) => {
+      if (!src) return resolve(null);
+      const im = new Image();
+      im.onload = () => resolve(im);
+      im.onerror = () => resolve(null);
+      im.src = src;
+    });
+
+    const downloadJpg = async () => {
+      const isLand = meta.orient === 'landscape';
+      const W = isLand ? 1754 : 1240;
+      const H = isLand ? 1240 : 1754;
+      const pad = 64;
+      const cv = document.createElement('canvas');
+      cv.width = W; cv.height = H;
+      const c2d = cv.getContext('2d');
+      c2d.fillStyle = '#fff'; c2d.fillRect(0, 0, W, H);
+
+      let topY = pad + 100;
+      if (meta.useKop) {
+        const [imgL, imgR] = await Promise.all([loadImgSafe(p.kop_logo), loadImgSafe(p.kop_logo_kanan)]);
+        const logoBox = 112;
+        const drawLogo = (im, x, y) => {
+          if (!im) return;
+          const sc = Math.min(logoBox / im.width, logoBox / im.height);
+          const dw = im.width * sc, dh = im.height * sc;
+          c2d.save();
+          if (meta.colorMode === 'grayscale') c2d.filter = 'grayscale(100%) contrast(1.1)';
+          c2d.drawImage(im, x + (logoBox - dw) / 2, y + (logoBox - dh) / 2, dw, dh);
+          c2d.restore();
+        };
+        drawLogo(imgL, pad + 8, pad + 4);
+        drawLogo(imgR, W - pad - logoBox - 8, pad + 4);
+
+        c2d.textAlign = 'center';
+        c2d.fillStyle = '#111';
+        let ky = pad + 26;
+        if (p.kop_baris1) { c2d.font = 'bold 24px Georgia, serif'; c2d.fillText(String(p.kop_baris1).toUpperCase(), W / 2, ky); ky += 28; }
+        if (p.kop_baris2) { c2d.font = 'bold 24px Georgia, serif'; c2d.fillText(String(p.kop_baris2).toUpperCase(), W / 2, ky); ky += 34; }
+        c2d.font = 'bold 31px Georgia, serif';
+        c2d.fillText(meta.school.toUpperCase(), W / 2, ky); ky += 24;
+        if (p.kop_alamat) { c2d.font = '16px Georgia, serif'; c2d.fillStyle = '#222'; c2d.fillText(p.kop_alamat, W / 2, ky); ky += 20; }
+        if (p.kop_kontak) { c2d.font = '15px Georgia, serif'; c2d.fillStyle = '#222'; c2d.fillText(p.kop_kontak, W / 2, ky); ky += 20; }
+        const l5 = [p.kop_nss ? `NSS : ${p.kop_nss}` : '', p.kop_npsn ? `NPSN : ${p.kop_npsn}` : ''].filter(Boolean).join('        ');
+        if (l5) { c2d.font = 'bold 17px Georgia, serif'; c2d.fillStyle = '#111'; c2d.fillText(l5, W / 2, ky); ky += 12; }
+
+        const lineY = Math.max(pad + logoBox + 14, ky + 6);
+        c2d.strokeStyle = '#111'; c2d.lineWidth = 4;
+        c2d.beginPath(); c2d.moveTo(pad, lineY); c2d.lineTo(W - pad, lineY); c2d.stroke();
+        c2d.lineWidth = 1.5;
+        c2d.beginPath(); c2d.moveTo(pad, lineY + 6); c2d.lineTo(W - pad, lineY + 6); c2d.stroke();
+
+        c2d.fillStyle = '#111'; c2d.font = '900 28px sans-serif';
+        c2d.fillText('JADWAL MENGAJAR', W / 2, lineY + 38);
+        c2d.font = '17px sans-serif'; c2d.fillStyle = '#333';
+        c2d.fillText(`Semester: ${state.semester}  •  ${meta.teacher}  •  Total: ${durUnit(jadwal.length, cfg)}/minggu`, W / 2, lineY + 62);
+        c2d.textAlign = 'left';
+        topY = lineY + 82;
+      } else {
+        c2d.fillStyle = '#444'; c2d.font = 'bold 20px sans-serif';
+        c2d.fillText(meta.school.toUpperCase(), pad, pad + 18);
+        c2d.fillStyle = '#111'; c2d.font = '900 38px sans-serif';
+        c2d.fillText('JADWAL MENGAJAR', pad, pad + 60);
+        c2d.textAlign = 'right'; c2d.font = 'bold 20px sans-serif';
+        c2d.fillText(`Semester: ${state.semester}`, W - pad, pad + 26);
+        c2d.font = '19px sans-serif';
+        c2d.fillText(`${meta.teacher} • Total: ${durUnit(jadwal.length, cfg)}/minggu`, W - pad, pad + 56);
+        c2d.textAlign = 'left';
+        const lineY = pad + 78;
+        c2d.strokeStyle = '#111'; c2d.lineWidth = 4;
+        c2d.beginPath(); c2d.moveTo(pad, lineY); c2d.lineTo(W - pad, lineY); c2d.stroke();
+        topY = lineY + 22;
+      }
+      const footReserve = (meta.showLegend ? 66 : 0) + (meta.showSign ? 162 : 0) + 20;
+      const tableH = H - topY - pad - footReserve;
+      const jpW = isLand ? 165 : 135;
+      const dayW = (W - pad * 2 - jpW) / Math.max(1, activeDays.length);
+      const headH = 50;
+      const brkCount = regTl.filter((r) => r.kind === 'brk').length;
+      const jpCount = regTl.filter((r) => r.kind === 'jp').length;
+      const brkH = 36;
+      const rowH = (tableH - headH - brkCount * brkH) / Math.max(1, jpCount);
+
+      c2d.fillStyle = meta.colorMode === 'grayscale' ? '#222' : '#2f2319';
+      c2d.fillRect(pad, topY, W - pad * 2, headH);
+      c2d.fillStyle = '#fff'; c2d.font = 'bold 19px sans-serif';
+      c2d.textAlign = 'center'; c2d.textBaseline = 'middle';
+      c2d.fillText(cfg.jpLabel.toUpperCase(), pad + jpW / 2, topY + headH / 2);
+      activeDays.forEach((d, idx) => c2d.fillText(d.toUpperCase(), pad + jpW + idx * dayW + dayW / 2, topY + headH / 2));
+
+      const jpTop = {};
+      let cy = topY + headH;
+      regTl.forEach((row) => {
+        const h = row.kind === 'brk' ? brkH : rowH;
+        if (row.kind === 'brk') {
+          c2d.fillStyle = meta.colorMode === 'grayscale' ? '#eaeaea' : '#f4ebe0';
+          c2d.fillRect(pad, cy, W - pad * 2, h);
+          c2d.strokeStyle = '#333'; c2d.lineWidth = 1.5; c2d.strokeRect(pad, cy, W - pad * 2, h);
+          c2d.fillStyle = '#222'; c2d.font = 'bold 16px sans-serif';
+          c2d.fillText(`${row.label}  •  ${row.start}–${row.end} (${row.durasi} mnt)`, W / 2, cy + h / 2);
+        } else {
+          jpTop[row.jp] = cy;
+          c2d.fillStyle = meta.colorMode === 'grayscale' ? '#f2f2f2' : '#f5f0ea';
+          c2d.fillRect(pad, cy, jpW, h);
+          c2d.strokeStyle = '#333'; c2d.lineWidth = 1.5; c2d.strokeRect(pad, cy, jpW, h);
+          c2d.fillStyle = '#111'; c2d.font = 'bold 19px sans-serif';
+          c2d.fillText(jpName(row.jp, cfg), pad + jpW / 2, cy + h / 2 - 11);
+          c2d.fillStyle = '#444'; c2d.font = '15px sans-serif';
+          c2d.fillText(`${row.start}–${row.end}`, pad + jpW / 2, cy + h / 2 + 12);
+          activeDays.forEach((d, dIdx) => {
+            const x = pad + jpW + dIdx * dayW;
+            if (row.jp > getDayMaxJp(d, cfg)) { c2d.fillStyle = '#ececec'; c2d.fillRect(x, cy, dayW, h); }
+            c2d.strokeStyle = '#333'; c2d.lineWidth = 1.5; c2d.strokeRect(x, cy, dayW, h);
+          });
+        }
+        cy += h;
+      });
+
+      blocks.forEach((b) => {
+        const dIdx = activeDays.indexOf(b.hari);
+        if (dIdx < 0 || !jpTop[b.startJp]) return;
+        const c = colorForKelas(b.kelas);
+        const span = Math.min(b.dur, getDayMaxJp(b.hari, cfg) - b.startJp + 1);
+        const x = pad + jpW + dIdx * dayW + 5;
+        const y = jpTop[b.startJp] + 5;
+        const w = dayW - 10;
+        const h = (jpTop[b.startJp + span - 1] + rowH - 5) - y;
+        c2d.fillStyle = meta.colorMode === 'grayscale' ? makeCanvasPattern(c2d, c.pat) : c.bg;
+        c2d.fillRect(x, y, w, h);
+        c2d.strokeStyle = meta.colorMode === 'grayscale' ? '#111' : c.bd;
+        c2d.lineWidth = 2.4; c2d.strokeRect(x, y, w, h);
+        if (meta.colorMode === 'grayscale') {
+          c2d.fillStyle = 'rgba(255,255,255,0.92)';
+          c2d.fillRect(x + 8, y + h / 2 - 34, Math.min(w - 16, 148), 68);
+        }
+        const isJum = b.hari === 'Jumat' && cfg.jumatOn;
+        const dTxt = isJum
+          ? `${jumInfo.map.get(b.startJp)?.start || ''}–${jumInfo.map.get(b.startJp + span - 1)?.end || ''}`
+          : durUnit(b.dur, cfg);
+        c2d.textAlign = 'left'; c2d.fillStyle = meta.colorMode === 'grayscale' ? '#111' : c.fg;
+        c2d.font = '900 26px sans-serif'; c2d.fillText(b.kelas, x + 14, y + h / 2 - 14);
+        c2d.font = 'bold 16px sans-serif'; c2d.fillText(b.mapel, x + 14, y + h / 2 + 10);
+        c2d.font = '14px sans-serif'; c2d.fillText(dTxt, x + 14, y + h / 2 + 29);
+      });
+
+      if (meta.showKgt) {
+        activeDays.forEach((d, dIdx) => {
+          regTl.filter((r) => r.kind === 'jp' && r.jp <= getDayMaxJp(d, cfg)).forEach((r) => {
+            const isJum = d === 'Jumat' && cfg.jumatOn;
+            const slot = isJum ? jumInfo.map.get(r.jp) : r;
+            const kList = kegiatanForSlot(d, r.jp, slot?.start, slot?.end);
+            kList.forEach((k, kIdx) => {
+              const x = pad + jpW + dIdx * dayW + 5;
+              const y = jpTop[r.jp] + 5 + kIdx * 28;
+              c2d.fillStyle = meta.colorMode === 'grayscale' ? '#e8e8e8' : '#f5efe6';
+              c2d.fillRect(x, y, dayW - 10, 26);
+              c2d.fillStyle = meta.colorMode === 'grayscale' ? '#111' : (k.warna || '#d9822b');
+              c2d.fillRect(x, y, 5, 26);
+              c2d.textAlign = 'left'; c2d.fillStyle = '#111'; c2d.font = 'bold 13px sans-serif';
+              c2d.fillText(String(k.nama || '').slice(0, 22), x + 10, y + 14);
+            });
+          });
+        });
+      }
+
+      let footY = cy + 34;
+      const usedKelas = Array.from(new Set(blocks.map((b) => b.kelas)));
+      if (meta.showLegend && usedKelas.length) {
+        c2d.textAlign = 'left'; c2d.font = 'bold 15px sans-serif';
+        let lx = pad;
+        usedKelas.forEach((k) => {
+          const c = colorForKelas(k);
+          c2d.fillStyle = meta.colorMode === 'grayscale' ? makeCanvasPattern(c2d, c.pat) : c.bg;
+          c2d.fillRect(lx, footY - 11, 28, 20);
+          c2d.strokeStyle = meta.colorMode === 'grayscale' ? '#111' : c.bd;
+          c2d.lineWidth = 2; c2d.strokeRect(lx, footY - 11, 28, 20);
+          c2d.fillStyle = '#111';
+          c2d.fillText(meta.colorMode === 'grayscale' ? `${k} (${c.patLabel})` : k, lx + 35, footY);
+          lx += meta.colorMode === 'grayscale' ? 195 : 100;
+        });
+        footY += 54;
+      }
+
+      if (meta.showSign) {
+        c2d.textAlign = 'left'; c2d.fillStyle = '#111';
+        const lx = pad + 40;
+        const rx = W - pad - 320;
+        c2d.font = '18px sans-serif';
+        c2d.fillText('Mengetahui,', lx, footY);
+        c2d.fillText('Kepala Sekolah', lx, footY + 24);
+        c2d.font = 'bold 18px sans-serif';
+        c2d.fillText(meta.principal || '______________________', lx, footY + 94);
+        c2d.font = '16px sans-serif';
+        c2d.fillText(`NIP. ${meta.principalNip || '_____________________'}`, lx, footY + 118);
+
+        c2d.font = '18px sans-serif';
+        c2d.fillText(meta.cityDate, rx, footY);
+        c2d.fillText('Guru Mata Pelajaran', rx, footY + 24);
+        c2d.font = 'bold 18px sans-serif';
+        c2d.fillText(meta.teacher, rx, footY + 94);
+        c2d.font = '16px sans-serif';
+        c2d.fillText(`NIP. ${meta.teacherNip || '_____________________'}`, rx, footY + 118);
+      }
+
+      cv.toBlob((blob) => {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `jadwal-${meta.orient}-${meta.colorMode}.jpg`;
+        a.click();
+        URL.revokeObjectURL(a.href);
+        toast(`JPG (${meta.orient}, ${meta.colorMode}) diunduh`, 'ok');
+      }, 'image/jpeg', 0.94);
+    };
+
+    const printPdf = () => {
+      let sheet = document.getElementById('ca-print-sheet');
+      if (!sheet) { sheet = document.createElement('div'); sheet.id = 'ca-print-sheet'; document.body.appendChild(sheet); }
+      let pageSt = document.getElementById('ca-print-page-style');
+      if (!pageSt) { pageSt = document.createElement('style'); pageSt.id = 'ca-print-page-style'; document.head.appendChild(pageSt); }
+      pageSt.textContent = `@page { size: A4 ${meta.orient}; margin: 10mm; }`;
+      sheet.innerHTML = buildPaperHtml();
+      document.body.classList.add('ca-printing-jadwal');
+      const cleanup = () => {
+        document.body.classList.remove('ca-printing-jadwal');
+        window.removeEventListener('afterprint', cleanup);
+      };
+      window.addEventListener('afterprint', cleanup);
+      closeDialog();
+      setTimeout(() => window.print(), 80);
+    };
+
+    const div = document.createElement('div');
+    div.innerHTML = `
+      <div class="tp-row-flex tp-between" style="margin-bottom:0.55rem;gap:0.4rem;flex-wrap:wrap">
+        <div class="tp-seg" id="jp-orient-seg">
+          <button type="button" class="${meta.orient === 'landscape' ? 'active' : ''}" data-v="landscape">Landscape</button>
+          <button type="button" class="${meta.orient === 'portrait' ? 'active' : ''}" data-v="portrait">Portrait</button>
+        </div>
+        <div class="tp-seg" id="jp-color-seg">
+          <button type="button" class="${meta.colorMode === 'color' ? 'active' : ''}" data-v="color">Warna</button>
+          <button type="button" class="${meta.colorMode === 'grayscale' ? 'active' : ''}" data-v="grayscale">Grayscale</button>
+        </div>
+      </div>
+      <div class="jp-print-grid">
+        <div><label>Sekolah</label><input type="text" id="jp-school" value="${esc(meta.school)}" /></div>
+        <div><label>Kota, Tanggal</label><input type="text" id="jp-date" value="${esc(meta.cityDate)}" /></div>
+        <div><label>Nama Guru</label><input type="text" id="jp-teacher" value="${esc(meta.teacher)}" /></div>
+        <div><label>NIP Guru</label><input type="text" id="jp-tnip" value="${esc(meta.teacherNip)}" placeholder="Opsional" /></div>
+        <div><label>Nama Kepsek</label><input type="text" id="jp-princ" value="${esc(meta.principal)}" placeholder="Opsional" /></div>
+        <div><label>NIP Kepsek</label><input type="text" id="jp-pnip" value="${esc(meta.principalNip)}" placeholder="Opsional" /></div>
+      </div>
+      <div class="jp-print-chks">
+        <label><input type="checkbox" id="jp-chk-kop" ${meta.useKop ? 'checked' : ''} /> Header / Kop Surat</label>
+        <label><input type="checkbox" id="jp-chk-kgt" ${meta.showKgt ? 'checked' : ''} /> Kegiatan Kustom</label>
+        <label><input type="checkbox" id="jp-chk-leg" ${meta.showLegend ? 'checked' : ''} /> Legenda</label>
+        <label><input type="checkbox" id="jp-chk-sign" ${meta.showSign ? 'checked' : ''} /> Tanda Tangan</label>
+      </div>
+      <div class="jp-preview-wrap" id="jp-prev"></div>
+      <div class="dialog-actions" style="flex-wrap:wrap">
+        <button type="button" class="btn btn-sm btn-accent" id="jp-dl-jpg">Unduh JPG</button>
+        <button type="button" class="btn btn-sm btn-primary" id="jp-do-pdf">Cetak PDF</button>
+      </div>
+    `;
+
+    const refreshPrev = () => {
+      persistMeta();
+      div.querySelector('#jp-prev').innerHTML = buildPaperHtml();
+    };
+    div.querySelectorAll('#jp-orient-seg button').forEach((b) => {
+      b.onclick = () => {
+        meta.orient = b.dataset.v;
+        div.querySelectorAll('#jp-orient-seg button').forEach((x) => x.classList.toggle('active', x === b));
+        refreshPrev();
+      };
+    });
+    div.querySelectorAll('#jp-color-seg button').forEach((b) => {
+      b.onclick = () => {
+        meta.colorMode = b.dataset.v;
+        div.querySelectorAll('#jp-color-seg button').forEach((x) => x.classList.toggle('active', x === b));
+        refreshPrev();
+      };
+    });
+    [['#jp-school', 'school'], ['#jp-date', 'cityDate'], ['#jp-teacher', 'teacher'], ['#jp-tnip', 'teacherNip'], ['#jp-princ', 'principal'], ['#jp-pnip', 'principalNip']].forEach(([sel, key]) => {
+      div.querySelector(sel).oninput = (e) => { meta[key] = e.target.value; refreshPrev(); };
+    });
+    [['#jp-chk-kop', 'useKop'], ['#jp-chk-kgt', 'showKgt'], ['#jp-chk-leg', 'showLegend'], ['#jp-chk-sign', 'showSign']].forEach(([sel, key]) => {
+      div.querySelector(sel).onchange = (e) => { meta[key] = e.target.checked; refreshPrev(); };
+    });
+    div.querySelector('#jp-dl-jpg').onclick = downloadJpg;
+    div.querySelector('#jp-do-pdf').onclick = printPdf;
+
+    refreshPrev();
+    openDialog('Cetak Jadwal (PDF / JPG)', div);
+  }
+
   function draw() {
     const cfg = getJamCfg();
     const activeDays = config.HARI_LIST.filter((d) => d !== 'Sabtu' || cfg.sabtuOn);
@@ -505,14 +1161,30 @@ export async function render(container, ctx) {
 
         const jumSlot = isJum ? jumInfo.map.get(row.jp) : null;
         const jumBrk = isJum ? jumInfo.breaksAfter.get(row.jp) : null;
+        const slotStart = jumSlot ? jumSlot.start : row.start;
+        const slotEnd = jumSlot ? jumSlot.end : row.end;
+        const kgtList = kegiatanForSlot(d, row.jp, slotStart, slotEnd);
+        const kgtHtml = renderKgtHtml(kgtList, cfg);
         const b = startMap.get(key);
         if (b) {
           const span = Math.min(b.dur, maxJp - b.startJp + 1);
           const hStyle = span > 1 ? `style="height:${span * 54 + (span - 1)}px"` : '';
           const jumEnd = isJum ? jumInfo.map.get(row.jp + span - 1) : null;
+          const spanEnd = jumEnd ? jumEnd.end : (regTl.find((t) => t.kind === 'jp' && t.jp === row.jp + span - 1)?.end || slotEnd);
+          const seenKgt = new Set();
+          const spanKgt = [];
+          for (let offset = 0; offset < span; offset++) {
+            const subJp = row.jp + offset;
+            const subSlot = isJum ? jumInfo.map.get(subJp) : regTl.find((t) => t.kind === 'jp' && t.jp === subJp);
+            kegiatanForSlot(d, subJp, subSlot?.start || slotStart, subSlot?.end || spanEnd).forEach((k) => {
+              if (!seenKgt.has(k.id)) { seenKgt.add(k.id); spanKgt.push(k); }
+            });
+          }
+          const spanKgtHtml = renderKgtHtml(spanKgt, cfg);
           const metaTxt = isJum && jumSlot ? `${jumSlot.start}–${(jumEnd || jumSlot).end}` : durUnit(b.dur, cfg);
           const bKey = `${b.hari}:${b.startJp}`;
           return `<td class="jd-slot ${isJum ? 'is-jum' : ''}" rowspan="${span}" data-hari="${d}" data-jp="${row.jp}" ${hStyle}>
+            ${spanKgtHtml}
             <div class="jd-placed" style="${classStyle(b.kelas)}" draggable="true" data-bkey="${esc(bKey)}">
               <div class="jd-placed-top">
                 <span class="jd-placed-kelas">${esc(b.kelas)}</span>
@@ -525,6 +1197,7 @@ export async function render(container, ctx) {
         }
         return `<td class="jd-slot ${isJum ? 'is-jum' : ''}" data-hari="${d}" data-jp="${row.jp}">
           ${jumSlot ? `<span class="jd-jum-time">${jumSlot.start}–${jumSlot.end}</span>` : ''}
+          ${kgtHtml}
           ${jumBrk ? `<span class="jd-jum-brk">☕ ${jumBrk.start} (${jumBrk.durasi}m)</span>` : ''}
         </td>`;
       }).join('');
@@ -540,6 +1213,7 @@ export async function render(container, ctx) {
         </div>
         <div class="tp-row-flex">
           <span class="jd-pill">${durUnit(totalJp, cfg)}</span>
+          <button type="button" class="btn btn-sm btn-secondary" id="jd-open-kgt">📌 Kegiatan</button>
           <button type="button" class="btn btn-sm btn-secondary" id="jd-open-jam">⚙ Atur Jam</button>
         </div>
       </div>
@@ -557,6 +1231,7 @@ export async function render(container, ctx) {
           <div class="tp-row-flex">
             <button type="button" class="btn btn-sm btn-secondary" id="jd-copy-day">Salin</button>
             <button type="button" class="btn btn-sm btn-secondary" id="jd-ics">ICS</button>
+            <button type="button" class="btn btn-sm btn-accent" id="jd-print-btn">Cetak</button>
           </div>
         </div>
         <div class="jd-palette">
@@ -579,9 +1254,11 @@ export async function render(container, ctx) {
     `;
 
     // Bind top actions
+    container.querySelector('#jd-open-kgt').onclick = () => openKegiatanDialog(null);
     container.querySelector('#jd-open-jam').onclick = openJamDialog;
     container.querySelector('#jd-copy-day').onclick = openCopyDayDialog;
     container.querySelector('#jd-ics').onclick = exportICS;
+    container.querySelector('#jd-print-btn').onclick = openPrintDialog;
     container.querySelector('#jd-mapel').onchange = (e) => { activeMapel = e.target.value; };
     container.querySelectorAll('#jd-dur-seg [data-dur]').forEach((b) => {
       b.onclick = () => {
@@ -633,8 +1310,17 @@ export async function render(container, ctx) {
         placeBlock(hari, jp, pl, cfg);
       });
       cell.addEventListener('click', (e) => {
-        if (e.target.closest('.jd-placed') || !selectedChip) return;
+        if (e.target.closest('.jd-placed') || e.target.closest('.jd-kgt-block') || !selectedChip) return;
         placeBlock(hari, jp, { type: 'new', kelas: selectedChip.kelas, mapel: activeMapel, dur: blockDur }, cfg);
+      });
+    });
+
+    // Bind kegiatan kustom blocks
+    container.querySelectorAll('[data-kgt-id]').forEach((el) => {
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const found = kegiatan.find((x) => String(x.id) === el.dataset.kgtId);
+        if (found) openKegiatanDetail(found, cfg);
       });
     });
 
