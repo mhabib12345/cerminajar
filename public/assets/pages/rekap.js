@@ -34,7 +34,9 @@ export async function render(container, ctx) {
   const f = { kelas: '', mapel: '', from: '', to: '' };
   const absState = {
     kelas: '',
-    bulan: `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}`, // 'YYYY-MM' atau 'all'
+    bulan: `${new Date().getFullYear()}-${pad2(new Date().getMonth() + 1)}`, // 'YYYY-MM' | 'all' | 'range'
+    from: '',
+    to: '',
     filter: 'all', // 'all' | 'absent' | 'alpha'
     q: '',
     showCodes: true,
@@ -289,6 +291,39 @@ export async function render(container, ctx) {
     return `${MONTH_NAMES[(m || 1) - 1]} ${y}`;
   }
 
+  function formatShortDate(iso) {
+    const [y, m, d] = String(iso || '').split('-').map(Number);
+    if (!y || !m || !d) return iso || '';
+    return `${d} ${MONTH_NAMES[m - 1].slice(0, 3)} ${y}`;
+  }
+
+  function getWeekRange() {
+    const now = new Date();
+    const diffToMon = (now.getDay() + 6) % 7;
+    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - diffToMon);
+    const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
+    return { from: toIso(mon), to: toIso(sat) };
+  }
+
+  function getMonthRange() {
+    const now = new Date();
+    return {
+      from: toIso(new Date(now.getFullYear(), now.getMonth(), 1)),
+      to: toIso(new Date(now.getFullYear(), now.getMonth() + 1, 0)),
+    };
+  }
+
+  function getPeriodLabel() {
+    if (absState.bulan === 'all') return `Semester ${state.semester}`;
+    if (absState.bulan === 'range') {
+      const a = absState.from || absState.to;
+      const b = absState.to || absState.from;
+      if (!a) return 'Rentang Tanggal';
+      return a === b ? formatShortDate(a) : `${formatShortDate(a)} – ${formatShortDate(b)}`;
+    }
+    return formatMonthLabel(absState.bulan);
+  }
+
   function buildTimelineData() {
     const kelas = absState.kelas;
     const targetKelas = norm(kelas);
@@ -304,7 +339,7 @@ export async function render(container, ctx) {
 
     const jurnalKelas = cacheJurnal.filter((j) => norm(j.kelas) === targetKelas);
     const monthChoices = getMonthChoices(jurnalKelas);
-    if (absState.bulan !== 'all' && !monthChoices.includes(absState.bulan)) {
+    if (absState.bulan !== 'all' && absState.bulan !== 'range' && !monthChoices.includes(absState.bulan)) {
       absState.bulan = monthChoices[monthChoices.length - 1] || 'all';
     }
 
@@ -336,25 +371,52 @@ export async function render(container, ctx) {
       });
     };
 
-    const monthsToGen = absState.bulan === 'all' ? monthChoices : [absState.bulan];
-    monthsToGen.forEach((ym) => {
-      const [y, m] = ym.split('-').map(Number);
-      const lastDay = new Date(y, m, 0).getDate();
-      for (let day = 1; day <= lastDay; day++) {
-        const dt = new Date(y, m - 1, day);
-        const iso = toIso(dt);
-        if (scheduleDays.includes(dt.getDay())) {
-          addDateObj(iso, true);
-        }
+    if (absState.bulan === 'range') {
+      let fromIso = absState.from || absState.to;
+      let toIsoStr = absState.to || absState.from;
+      if (fromIso && toIsoStr && fromIso > toIsoStr) {
+        [fromIso, toIsoStr] = [toIsoStr, fromIso];
       }
-    });
+      if (fromIso && toIsoStr) {
+        const [fy, fm, fd] = fromIso.split('-').map(Number);
+        const [ty, tm, td] = toIsoStr.split('-').map(Number);
+        const cur = new Date(fy, fm - 1, fd);
+        const end = new Date(ty, tm - 1, td);
+        let guard = 0;
+        while (cur <= end && guard < 366) {
+          const iso = toIso(cur);
+          if (scheduleDays.includes(cur.getDay())) {
+            addDateObj(iso, true);
+          }
+          cur.setDate(cur.getDate() + 1);
+          guard++;
+        }
+        Object.keys(jurnalByDate).forEach((iso) => {
+          if (iso < fromIso || iso > toIsoStr) return;
+          if (!dateMap.has(iso)) addDateObj(iso, false);
+        });
+      }
+    } else {
+      const monthsToGen = absState.bulan === 'all' ? monthChoices : [absState.bulan];
+      monthsToGen.forEach((ym) => {
+        const [y, m] = ym.split('-').map(Number);
+        const lastDay = new Date(y, m, 0).getDate();
+        for (let day = 1; day <= lastDay; day++) {
+          const dt = new Date(y, m - 1, day);
+          const iso = toIso(dt);
+          if (scheduleDays.includes(dt.getDay())) {
+            addDateObj(iso, true);
+          }
+        }
+      });
 
-    // Sisipkan jurnal kelas ini pada bulan terpilih yang di luar jadwal rutin
-    Object.keys(jurnalByDate).forEach((iso) => {
-      const ym = iso.slice(0, 7);
-      if (absState.bulan !== 'all' && ym !== absState.bulan) return;
-      if (!dateMap.has(iso)) addDateObj(iso, false);
-    });
+      // Sisipkan jurnal kelas ini pada bulan terpilih yang di luar jadwal rutin
+      Object.keys(jurnalByDate).forEach((iso) => {
+        const ym = iso.slice(0, 7);
+        if (absState.bulan !== 'all' && ym !== absState.bulan) return;
+        if (!dateMap.has(iso)) addDateObj(iso, false);
+      });
+    }
 
     const dates = Array.from(dateMap.values()).sort((a, b) => a.iso.localeCompare(b.iso));
     const filledDates = dates.filter((d) => d.filled);
@@ -587,7 +649,7 @@ export async function render(container, ctx) {
     }
 
     container.innerHTML = `
-      ${buildPrintHeaderHtml(`Rekap Kehadiran Siswa — Kelas ${data.kelas}`, `${absState.bulan === 'all' ? 'Semester ' + state.semester : formatMonthLabel(absState.bulan)} • ${schedLabel}`)}
+      ${buildPrintHeaderHtml(`Rekap Kehadiran Siswa — Kelas ${data.kelas}`, `${getPeriodLabel()} • ${schedLabel}`)}
       ${renderTabsHeader(`<span class="rk-sched-pill">📅 ${esc(schedLabel)}</span>`)}
 
       <div class="card no-print">
@@ -600,6 +662,7 @@ export async function render(container, ctx) {
             <label for="abs-bulan">Periode</label>
             <select id="abs-bulan">
               ${data.monthChoices.map((ym) => `<option value="${ym}" ${absState.bulan === ym ? 'selected' : ''}>${formatMonthLabel(ym)}</option>`).join('')}
+              <option value="range" ${absState.bulan === 'range' ? 'selected' : ''}>Rentang Tanggal</option>
               <option value="all" ${absState.bulan === 'all' ? 'selected' : ''}>Semua Semester</option>
             </select>
           </div>
@@ -613,6 +676,21 @@ export async function render(container, ctx) {
             <button type="button" class="btn btn-sm btn-accent" id="abs-exp-pdf">Cetak PDF</button>
           </div>
         </div>
+        ${absState.bulan === 'range' ? `
+        <div class="rk-range-bar" style="display:flex;gap:0.6rem;flex-wrap:wrap;align-items:flex-end;margin-top:0.55rem;padding-top:0.55rem;border-top:1px dashed var(--border)">
+          <div style="min-width:140px;flex:0 1 165px">
+            <label for="abs-from">Dari</label>
+            <input type="date" id="abs-from" value="${esc(absState.from)}" style="margin-bottom:0" />
+          </div>
+          <div style="min-width:140px;flex:0 1 165px">
+            <label for="abs-to">Sampai</label>
+            <input type="date" id="abs-to" value="${esc(absState.to)}" style="margin-bottom:0" />
+          </div>
+          <div class="chip-row" style="margin-bottom:0.15rem">
+            <button type="button" class="chip" id="abs-preset-week">Minggu Ini</button>
+            <button type="button" class="chip" id="abs-preset-month">Bulan Ini</button>
+          </div>
+        </div>` : ''}
         <div class="rk-pill-bar">
           <div class="chip-row" style="margin-bottom:0">
             <button type="button" class="chip ${absState.filter === 'all' ? 'active' : ''}" data-absf="all">Semua</button>
@@ -652,7 +730,23 @@ export async function render(container, ctx) {
     const absPdf = container.querySelector('#abs-exp-pdf');
     if (absPdf) absPdf.onclick = () => window.print();
     container.querySelector('#abs-kelas').onchange = (e) => { absState.kelas = e.target.value; drawKehadiran(); };
-    container.querySelector('#abs-bulan').onchange = (e) => { absState.bulan = e.target.value; drawKehadiran(); };
+    container.querySelector('#abs-bulan').onchange = (e) => {
+      absState.bulan = e.target.value;
+      if (absState.bulan === 'range' && (!absState.from || !absState.to)) {
+        const wk = getWeekRange();
+        absState.from = wk.from;
+        absState.to = wk.to;
+      }
+      drawKehadiran();
+    };
+    const absFromEl = container.querySelector('#abs-from');
+    const absToEl = container.querySelector('#abs-to');
+    if (absFromEl) absFromEl.onchange = (e) => { absState.from = e.target.value; drawKehadiran(); };
+    if (absToEl) absToEl.onchange = (e) => { absState.to = e.target.value; drawKehadiran(); };
+    const absWeekBtn = container.querySelector('#abs-preset-week');
+    if (absWeekBtn) absWeekBtn.onclick = () => { const r = getWeekRange(); absState.from = r.from; absState.to = r.to; drawKehadiran(); };
+    const absMonthBtn = container.querySelector('#abs-preset-month');
+    if (absMonthBtn) absMonthBtn.onclick = () => { const r = getMonthRange(); absState.from = r.from; absState.to = r.to; drawKehadiran(); };
     container.querySelector('#abs-q').oninput = (e) => {
       absState.q = e.target.value;
       const pos = e.target.selectionStart;
@@ -682,7 +776,8 @@ export async function render(container, ctx) {
         const vals = r.cells.map(({ rec }) => (rec ? rec.st : ''));
         lines.push([r.idx + 1, `"${r.stu.nis}"`, `"${r.stu.nama}"`, ...vals, r.h, r.s, r.i, r.a, `${r.pct}%`].join(';'));
       });
-      downloadCsvBlob(`rekap-kehadiran-${data.kelas}-${absState.bulan}.csv`, lines.join('\r\n'));
+      const csvTag = absState.bulan === 'range' ? `${absState.from || 'awal'}_sd_${absState.to || 'akhir'}` : absState.bulan;
+      downloadCsvBlob(`rekap-kehadiran-${data.kelas}-${csvTag}.csv`, lines.join('\r\n'));
       toast(`CSV Kehadiran ${data.kelas} diunduh (;)`, 'ok');
     };
   }
